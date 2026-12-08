@@ -36,6 +36,7 @@ RUN mix assets.deploy
 
 COPY config/runtime.exs config/
 COPY rel rel
+RUN chmod +x rel/overlays/bin/*
 RUN mix release
 
 # ---------------------------------------------------------------------------
