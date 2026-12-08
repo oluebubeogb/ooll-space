@@ -1,0 +1,5 @@
+#!/bin/sh
+# Usage: bin/make_admin you@example.com   (the account must already exist)
+set -eu
+cd -P -- "$(dirname -- "$0")"
+exec ./ooll eval "Ooll.Release.make_admin(\"$1\")"

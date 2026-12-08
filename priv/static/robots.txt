@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /admin
+Disallow: /users/settings
+Disallow: /messages
+Disallow: /dev
+Allow: /

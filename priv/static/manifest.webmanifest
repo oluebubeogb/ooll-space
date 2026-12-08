@@ -1,0 +1,22 @@
+{
+  "name": "ooll.space",
+  "short_name": "ooll",
+  "description": "Where African builders show what they're building, one input at a time.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F4",
+  "theme_color": "#008751",
+  "orientation": "portrait",
+  "categories": ["social", "business", "productivity"],
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    {"src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml"}
+  ],
+  "shortcuts": [
+    {"name": "New input", "url": "/new", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Messages", "url": "/messages", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]}
+  ]
+}

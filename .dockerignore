@@ -1,0 +1,17 @@
+_build
+deps
+node_modules
+.elixir_ls
+.git
+.env
+.env.*
+!.env.example
+priv/static/assets
+priv/static/cache_manifest.json
+priv/static/uploads
+uploads
+test
+tmp
+*.zip
+erl_crash.dump
+priv/uploads

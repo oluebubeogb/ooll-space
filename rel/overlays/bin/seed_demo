@@ -1,0 +1,5 @@
+#!/bin/sh
+# Loads the optional demo data into the running app (safe to re-run? no: run once on an empty DB).
+set -eu
+cd -P -- "$(dirname -- "$0")"
+exec ./ooll rpc "Ooll.Release.seed_demo()"

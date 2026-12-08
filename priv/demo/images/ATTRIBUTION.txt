@@ -1,0 +1,8 @@
+Photos used in the ooll.space v2 mockups, Unsplash Licence (https://unsplash.com/license):
+- water1.jpg  — pouring water, Unsplash
+- bottle.jpg  — plain green bottle, Unsplash
+- gym1.jpg    — dumbbell rack, Unsplash
+- kettles.jpg — gym free weights, Unsplash
+- yoga.jpg    — sunrise stretch, Unsplash
+- situps.jpg  — sit-ups, cropped from an Unsplash photo to remove a shoe logo
+reminder.jpg is an original graphic created for this mockup (FITTapp water reminder).

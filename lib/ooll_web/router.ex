@@ -1,0 +1,124 @@
+defmodule OollWeb.Router do
+  use OollWeb, :router
+
+  import OollWeb.UserAuth
+
+  pipeline :browser do
+    plug :accepts, ["html"]
+    plug :fetch_session
+    plug :fetch_live_flash
+    plug :put_root_layout, html: {OollWeb.Layouts, :root}
+    plug :protect_from_forgery
+    plug :put_secure_browser_headers, %{"referrer-policy" => "strict-origin-when-cross-origin"}
+    plug :fetch_current_scope_for_user
+  end
+
+  pipeline :rate_limited_auth do
+    plug OollWeb.Plugs.RateLimit, bucket: :auth
+  end
+
+  scope "/", OollWeb do
+    get "/health", HealthController, :show
+  end
+
+  # Enable LiveDashboard and Swoosh mailbox preview in development
+  if Application.compile_env(:ooll, :dev_routes) do
+    import Phoenix.LiveDashboard.Router
+
+    scope "/dev" do
+      pipe_through :browser
+
+      live_dashboard "/dashboard", metrics: OollWeb.Telemetry
+      forward "/mailbox", Plug.Swoosh.MailboxPreview
+    end
+  end
+
+  ## OAuth (only active when provider env vars are set)
+  scope "/auth", OollWeb do
+    pipe_through [:browser, :rate_limited_auth]
+
+    get "/:provider", OAuthController, :request
+    get "/:provider/callback", OAuthController, :callback
+  end
+
+  ## Authenticated pages
+  scope "/", OollWeb do
+    pipe_through [:browser, :require_authenticated_user]
+
+    live_session :require_authenticated_user,
+      on_mount: [{OollWeb.UserAuth, :require_authenticated}, {OollWeb.LiveHooks, :default}] do
+      live "/users/settings", UserLive.Settings, :edit
+      live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
+
+      live "/new", InputLive.New, :new
+      live "/projects/new", ProjectLive.Form, :new
+      live "/p/:slug/edit", ProjectLive.Form, :edit
+      live "/messages", MessagesLive, :index
+      live "/messages/to/:username", MessagesLive, :start
+      live "/messages/:id", MessagesLive, :show
+      live "/notifications", NotificationsLive, :index
+      live "/saved", SavedLive, :index
+      live "/teams", TeamLive.Index, :index
+      live "/teams/new", TeamLive.Index, :new
+      live "/teams/:slug", TeamLive.Show, :show
+      live "/spaces/new", SpaceLive.Index, :new
+    end
+
+    live_session :admin,
+      on_mount: [
+        {OollWeb.UserAuth, :require_authenticated},
+        {OollWeb.UserAuth, :require_admin},
+        {OollWeb.LiveHooks, :default}
+      ] do
+      live "/admin", AdminLive, :dashboard
+      live "/admin/:tab", AdminLive, :tab
+    end
+
+    post "/users/update-password", UserSessionController, :update_password
+  end
+
+  ## Auth pages
+  scope "/", OollWeb do
+    pipe_through [:browser]
+
+    live_session :current_user,
+      on_mount: [{OollWeb.UserAuth, :mount_current_scope}, {OollWeb.LiveHooks, :default}] do
+      live "/users/register", UserLive.Registration, :new
+      live "/users/log-in", UserLive.Login, :new
+      live "/users/log-in/:token", UserLive.Confirmation, :new
+    end
+
+    scope "/" do
+      pipe_through :rate_limited_auth
+      post "/users/log-in", UserSessionController, :create
+    end
+
+    delete "/users/log-out", UserSessionController, :delete
+  end
+
+  ## Public pages (readable without an account)
+  scope "/", OollWeb do
+    pipe_through [:browser]
+
+    live_session :public,
+      on_mount: [{OollWeb.UserAuth, :mount_current_scope}, {OollWeb.LiveHooks, :default}] do
+      live "/", FeedLive, :for_you
+      live "/trending", FeedLive, :trending
+      live "/latest", FeedLive, :new
+      live "/genres", GenreLive.Index, :index
+      live "/g/:slug", GenreLive.Show, :show
+      live "/discover", DiscoverLive, :index
+      live "/search", SearchLive, :index
+      live "/spaces", SpaceLive.Index, :index
+      live "/s/:slug", SpaceLive.Show, :show
+      live "/s/:slug/:channel", SpaceLive.Show, :show
+      live "/p/:slug", ProjectLive.Show, :show
+      live "/u/:username", ProfileLive, :show
+
+      # Inputs live at the root: ooll.space/98ueh2xw (8 chars, letters + digits).
+      # Keep this last so app paths above always win.
+      live "/:short_id", InputLive.Show, :show
+      live "/:short_id/c/:comment_id", InputLive.Show, :thread
+    end
+  end
+end

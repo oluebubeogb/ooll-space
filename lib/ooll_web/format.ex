@@ -1,0 +1,119 @@
+defmodule OollWeb.Format do
+  @moduledoc "Small display helpers: relative times, numbers, initials, colours."
+
+  def ago(nil), do: ""
+
+  def ago(%DateTime{} = dt) do
+    s = max(DateTime.diff(DateTime.utc_now(), dt), 0)
+
+    cond do
+      s < 60 -> "now"
+      s < 3600 -> "#{div(s, 60)}m"
+      s < 86_400 -> "#{div(s, 3600)}h"
+      s < 7 * 86_400 -> "#{div(s, 86_400)}d"
+      s < 60 * 86_400 -> "#{div(s, 7 * 86_400)}w"
+      true -> Calendar.strftime(dt, "%b %-d, %Y")
+    end
+  end
+
+  def ago(%NaiveDateTime{} = n), do: ago(DateTime.from_naive!(n, "Etc/UTC"))
+
+  def ago_long(dt) do
+    case ago(dt) do
+      "now" -> "just now"
+      "" -> ""
+      a -> if String.match?(a, ~r/^\d+[mhdw]$/), do: long_unit(a) <> " ago", else: a
+    end
+  end
+
+  defp long_unit(a) do
+    {n, u} = Integer.parse(a)
+
+    unit =
+      %{"m" => "minute", "h" => "hour", "d" => "day", "w" => "week"}[u]
+
+    "#{n} #{unit}#{if n == 1, do: "", else: "s"}"
+  end
+
+  def started(dt) do
+    case ago_long(dt) do
+      "just now" -> "started today"
+      s -> "started " <> s
+    end
+  end
+
+  def num(nil), do: "0"
+
+  def num(n) when is_integer(n) do
+    n
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
+  end
+
+  def num(n), do: to_string(n)
+
+  def initials(text) when is_binary(text) do
+    words = String.split(text, ~r/[\s\-_]+/, trim: true)
+
+    case words do
+      [one] -> one |> String.slice(0, 2) |> String.upcase()
+      [a, b | _] -> String.upcase(String.first(a) <> String.first(b))
+      _ -> "?"
+    end
+  end
+
+  def initials(_), do: "?"
+
+  def day_label(dt) do
+    today = Date.utc_today()
+    d = DateTime.to_date(dt)
+
+    cond do
+      d == today -> "Today"
+      d == Date.add(today, -1) -> "Yesterday"
+      true -> Calendar.strftime(d, "%a %-d %b")
+    end
+  end
+
+  def host(url) do
+    case URI.parse(url || "") do
+      %URI{host: h, path: p} when is_binary(h) ->
+        h = String.replace_prefix(h, "www.", "")
+        if h == "github.com" and p, do: h <> String.trim_trailing(p, "/"), else: h
+
+      _ ->
+        url
+    end
+  end
+
+  @country_names %{
+    "NG" => "Nigeria",
+    "GH" => "Ghana",
+    "KE" => "Kenya",
+    "ZA" => "South Africa",
+    "EG" => "Egypt",
+    "RW" => "Rwanda",
+    "UG" => "Uganda",
+    "TZ" => "Tanzania",
+    "ET" => "Ethiopia",
+    "SN" => "Senegal",
+    "CI" => "Côte d'Ivoire",
+    "CM" => "Cameroon",
+    "MA" => "Morocco",
+    "TN" => "Tunisia",
+    "ZM" => "Zambia",
+    "ZW" => "Zimbabwe",
+    "BW" => "Botswana",
+    "BJ" => "Benin",
+    "TG" => "Togo",
+    "MZ" => "Mozambique"
+  }
+  def country_name(code), do: Map.get(@country_names, code, code)
+  def countries, do: @country_names |> Enum.sort_by(&elem(&1, 1))
+
+  @doc "Input kind for display: field-test -> field test."
+  def kind_label(nil), do: ""
+  def kind_label(kind), do: String.replace(kind, "-", " ")
+end

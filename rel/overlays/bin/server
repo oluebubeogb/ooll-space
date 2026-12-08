@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs migrations (idempotent, also keeps the genre taxonomy in sync), then starts the app.
+set -eu
+cd -P -- "$(dirname -- "$0")"
+if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
+  ./ooll eval "Ooll.Release.migrate()"
+fi
+PHX_SERVER=true exec ./ooll start

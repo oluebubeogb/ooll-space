@@ -1,0 +1,10 @@
+# Local override: publish the app on http://localhost:${LOCAL_PORT:-4000} without TLS.
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+services:
+  app:
+    ports:
+      - "${LOCAL_PORT:-4000}:4000"
+    environment:
+      PHX_HOST: localhost
+      PHX_SCHEME: http
+      PHX_URL_PORT: "${LOCAL_PORT:-4000}"
