@@ -28,7 +28,7 @@ defmodule OollWeb.Layouts do
     assigns = assign(assigns, :user, assigns.current_scope && assigns.current_scope.user)
 
     ~H"""
-    <.topbar user={@user} nav={@nav} />
+    <.topbar user={@user} nav={@nav} shell={@shell} />
     <%= case @shell do %>
       <% :feed -> %>
         <div class="shell">
@@ -65,82 +65,99 @@ defmodule OollWeb.Layouts do
 
   attr :user, :any, default: nil
   attr :nav, :map, default: %{}
+  attr :shell, :atom, default: :feed
 
   def topbar(assigns) do
     ~H"""
     <header class="topbar">
-      <.link class="logo" navigate={~p"/"} aria-label="ooll.space home">
-        <svg class="logo-mark" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="8.2" cy="12" r="6.1" fill="none" stroke="#008751" stroke-width="2.15" />
-          <circle cx="15.8" cy="12" r="6.1" fill="none" stroke="#E8A33D" stroke-width="2.15" />
-        </svg>
-        <span class="logo-ll">ll</span><span class="logo-space">.space</span>
-      </.link>
-      <.live_component module={OollWeb.SearchComponent} id="global-search-box" />
-      <div class="top-actions">
-        <button type="button" class="btn-icon only-mobile" aria-label="Search" data-search-open><.ico name="search" /></button>
-        <button
-          type="button"
-          class="btn-icon theme-toggle only-desktop"
-          aria-label="Toggle dark mode"
-          data-theme-toggle
-        >
-          <.ico name="moon" class="icon moon" /><.ico name="sun" class="icon sun" />
-        </button>
-        <%= if @user do %>
-          <.link navigate={~p"/new"} class="btn btn-primary only-desktop"><.ico
-            name="plus"
-            class="icon-14"
-          /> New input</.link>
-          <.link
-            navigate={~p"/notifications"}
-            class="btn-icon icon-btn-bell"
-            aria-label="Notifications"
+      <div class={["topbar-inner", topbar_width(@shell)]}>
+        <.link class="logo" navigate={~p"/"} aria-label="ooll.space home">
+          <svg class="logo-mark" viewBox="0 0 593 301" fill="currentColor" aria-hidden="true">
+            <path
+              fill-rule="evenodd"
+              d="M 153.00 5.00 A 149.00 146.00 0 1 1 153.00 297.00 A 149.00 146.00 0 1 1 153.00 5.00 Z M 153.00 11.00 A 109.00 140.00 0 1 0 153.00 291.00 A 109.00 140.00 0 1 0 153.00 11.00 Z"
+            />
+            <path
+              fill-rule="evenodd"
+              d="M 300.00 5.00 A 149.00 146.00 0 1 1 300.00 297.00 A 149.00 146.00 0 1 1 300.00 5.00 Z M 300.00 11.00 A 109.00 140.00 0 1 0 300.00 291.00 A 109.00 140.00 0 1 0 300.00 11.00 Z"
+            />
+            <rect x="487.00" y="4.00" width="32.00" height="293.00" rx="16.00" />
+            <rect x="557.00" y="4.00" width="32.00" height="293.00" rx="16.00" />
+          </svg>
+          <span class="logo-space">.space</span>
+        </.link>
+        <.live_component module={OollWeb.SearchComponent} id="global-search-box" />
+        <div class="top-actions">
+          <button type="button" class="btn-icon only-mobile" aria-label="Search" data-search-open><.ico name="search" /></button>
+          <button
+            type="button"
+            class="btn-icon theme-toggle only-desktop"
+            aria-label="Toggle dark mode"
+            data-theme-toggle
           >
-            <.ico name="bell" /><span :if={(@nav[:notifications] || 0) > 0} class="badge-dot"></span>
-          </.link>
-          <div class="rel only-desktop">
-            <button
-              type="button"
-              class="avatar-btn"
-              aria-label="Account menu"
-              phx-click={JS.toggle(to: "#account-menu")}
-              style="border:0;background:transparent;cursor:pointer;padding:0"
+            <.ico name="moon" class="icon moon" /><.ico name="sun" class="icon sun" />
+          </button>
+          <%= if @user do %>
+            <.link navigate={~p"/new"} class="btn btn-primary only-desktop"><.ico
+              name="plus"
+              class="icon-14"
+            /> New input</.link>
+            <.link
+              navigate={~p"/notifications"}
+              class="btn-icon icon-btn-bell"
+              aria-label="Notifications"
             >
-              <.av user={@user} size="av-md" />
-            </button>
-            <div
-              id="account-menu"
-              class="menu"
-              style="display:none"
-              phx-click-away={JS.hide(to: "#account-menu")}
-            >
-              <div class="who">
-                <div class="semi" style="display:flex;align-items:center">
-                  {@user.name}<.vb kind={user_badge(@user)} />
+              <.ico name="bell" /><span :if={(@nav[:notifications] || 0) > 0} class="badge-dot"></span>
+            </.link>
+            <div class="rel only-desktop">
+              <button
+                type="button"
+                class="avatar-btn"
+                aria-label="Account menu"
+                phx-click={JS.toggle(to: "#account-menu")}
+                style="border:0;background:transparent;cursor:pointer;padding:0"
+              >
+                <.av user={@user} size="av-md" />
+              </button>
+              <div
+                id="account-menu"
+                class="menu"
+                style="display:none"
+                phx-click-away={JS.hide(to: "#account-menu")}
+              >
+                <div class="who">
+                  <div class="semi" style="display:flex;align-items:center">
+                    {@user.name}<.vb kind={user_badge(@user)} />
+                  </div>
+                  <div class="t-xs muted mono">@{@user.username}</div>
                 </div>
-                <div class="t-xs muted mono">@{@user.username}</div>
+                <hr />
+                <.link navigate={~p"/u/#{@user.username}"}><.ico name="user" class="icon-14" />
+                Profile</.link>
+                <.link navigate={~p"/projects/new"}><.ico name="package" class="icon-14" />
+                New project</.link>
+                <.link navigate={~p"/teams"}><.ico name="briefcase" class="icon-14" /> Teams</.link>
+                <.link
+                  :if={@user.is_investor or @user.is_admin}
+                  navigate={~p"/discover?tab=watchlist"}
+                ><.ico
+                  name="star"
+                  class="icon-14"
+                /> Watchlist</.link>
+                <.link navigate={~p"/users/settings"}><.ico name="settings" class="icon-14" />
+                Settings</.link>
+                <.link :if={@user.is_admin} navigate={~p"/admin"}><.ico name="shield" class="icon-14" />
+                Admin</.link>
+                <hr />
+                <.link href={~p"/users/log-out"} method="delete"><.ico name="logout" class="icon-14" />
+                Log out</.link>
               </div>
-              <hr />
-              <.link navigate={~p"/u/#{@user.username}"}><.ico name="user" class="icon-14" /> Profile</.link>
-              <.link navigate={~p"/projects/new"}><.ico name="package" class="icon-14" /> New project</.link>
-              <.link navigate={~p"/teams"}><.ico name="briefcase" class="icon-14" /> Teams</.link>
-              <.link :if={@user.is_investor or @user.is_admin} navigate={~p"/discover?tab=watchlist"}><.ico
-                name="star"
-                class="icon-14"
-              /> Watchlist</.link>
-              <.link navigate={~p"/users/settings"}><.ico name="settings" class="icon-14" /> Settings</.link>
-              <.link :if={@user.is_admin} navigate={~p"/admin"}><.ico name="shield" class="icon-14" />
-              Admin</.link>
-              <hr />
-              <.link href={~p"/users/log-out"} method="delete"><.ico name="logout" class="icon-14" />
-              Log out</.link>
             </div>
-          </div>
-        <% else %>
-          <.link navigate={~p"/users/log-in"} class="btn btn-ghost">Log in</.link>
-          <.link navigate={~p"/users/register"} class="btn btn-primary only-desktop">Join</.link>
-        <% end %>
+          <% else %>
+            <.link navigate={~p"/users/log-in"} class="btn btn-ghost">Log in</.link>
+            <.link navigate={~p"/users/register"} class="btn btn-primary only-desktop">Join</.link>
+          <% end %>
+        </div>
       </div>
     </header>
     """
@@ -288,4 +305,9 @@ defmodule OollWeb.Layouts do
     </div>
     """
   end
+
+  defp topbar_width(:two), do: "topbar-w-two"
+  defp topbar_width(shell) when shell in [:space, :dm], do: "topbar-w-space"
+  defp topbar_width(:wide), do: "topbar-w-invest"
+  defp topbar_width(_), do: nil
 end

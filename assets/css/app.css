@@ -217,7 +217,7 @@
   }
   @media (max-width: 767px) {
     :root { --nav-h: 52px; }
-    .topbar { padding: 0 14px; gap: 10px; }
+    .topbar-inner { padding: 0 14px; gap: 10px; }
     .topbar .search, .topbar .only-desktop { display: none; }
     .topbar .only-mobile { display: inline-flex; }
     .topbar.search-open .search { display: flex; position: absolute; left: 10px; right: 10px; top: 8px; max-width: none; z-index: 30; background: var(--bg-elev); }
