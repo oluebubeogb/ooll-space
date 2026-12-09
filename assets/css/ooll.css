@@ -221,21 +221,21 @@ h1, h2, h3, h4 {
 }
 .logo:hover { text-decoration: none; }
 .logo-mark {
-  height: 30px;
+  height: 15px;
   width: auto;
   display: block;
   aspect-ratio: 593 / 301;
 }
 .logo-space {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--logo-space);
   letter-spacing: -0.02em;
   line-height: 1;
   margin-left: 1px;
   /* Optical baseline: the mark's lowest stroke sits just inside the viewBox. */
-  transform: translateY(-1px);
+  transform: translateY(0);
 }
 
 /* Search */
