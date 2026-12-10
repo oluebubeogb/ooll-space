@@ -390,3 +390,7 @@
   /* Large search field spans the page column like the content below it */
   .search.search-lg { max-width: none; margin: 0; height: 42px; padding: 0 14px; }
 }
+@layer components {
+  /* Genre headings: the genre icon replaces the colour dot and keeps the genre colour */
+  .gico { color: var(--gc, var(--green)); flex-shrink: 0; }
+}

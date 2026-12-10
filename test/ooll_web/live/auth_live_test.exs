@@ -70,6 +70,28 @@ defmodule OollWeb.AuthLiveTest do
 
       assert html =~ "If your email is registered"
     end
+
+    test "login form accepts an email or a username", %{conn: conn} do
+      {:ok, _lv, html} = live(conn, ~p"/users/log-in")
+      assert html =~ "Email or username"
+      refute html =~ ~s(type="email")
+    end
+
+    test "magic link request accepts a username and emails that user", %{conn: conn} do
+      user = user_fixture()
+      {:ok, lv, _html} = live(conn, ~p"/users/log-in")
+
+      {:ok, _lv, html} =
+        lv
+        |> form("#login_form_magic", user: %{email: String.upcase(user.username)})
+        |> render_submit()
+        |> follow_redirect(conn, ~p"/users/log-in")
+
+      assert html =~ "If your email is registered"
+      assert_received {:email, email}
+      assert [{_, to}] = email.to
+      assert to == user.email
+    end
   end
 
   describe "confirmation page" do

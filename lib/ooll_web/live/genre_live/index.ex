@@ -31,7 +31,10 @@ defmodule OollWeb.GenreLive.Index do
       <div class="genre-grid">
         <.link :for={g <- @genres} navigate={~p"/g/#{g.slug}"} class="card genre-card">
           <div class="row between">
-            <span class="gname-lg" style={"--gc:var(--c-#{g.color})"}><span class="dot"></span>{g.name}</span>
+            <span class="gname-lg" style={"--gc:var(--c-#{g.color})"}><.ico
+              name={OollWeb.Icons.genre_icon(g)}
+              class="icon-14 gico"
+            />{g.name}</span>
             <span class="mono muted">{g.projects_count}</span>
           </div>
           <span class="gbar"><span style={"width:#{round(g.projects_count / @max * 100)}%"}></span></span>

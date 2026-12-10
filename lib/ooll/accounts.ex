@@ -27,6 +27,28 @@ defmodule Ooll.Accounts do
   end
 
   @doc """
+  Finds a user by email or username. An identifier containing "@" is treated as
+  an email, anything else as a username. Both columns are citext, so the match
+  ignores case (usernames are also stored lowercased).
+  """
+  def get_user_by_login(identifier) when is_binary(identifier) do
+    identifier = String.trim(identifier)
+
+    if String.contains?(identifier, "@") do
+      Repo.get_by(User, email: identifier)
+    else
+      Repo.get_by(User, username: identifier)
+    end
+  end
+
+  @doc "Like get_user_by_email_and_password/2, but accepts an email or a username."
+  def get_user_by_login_and_password(identifier, password)
+      when is_binary(identifier) and is_binary(password) do
+    user = get_user_by_login(identifier)
+    if User.valid_password?(user, password) and is_nil(user.banned_at), do: user
+  end
+
+  @doc """
   Gets a user by email and password.
 
   ## Examples

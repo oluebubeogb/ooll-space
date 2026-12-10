@@ -57,7 +57,9 @@ defmodule OollWeb.UserSessionControllerTest do
           "user" => %{"email" => user.email, "password" => "wrong password!"}
         })
 
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "Invalid email or password"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+               "Invalid email or username, or password"
+
       assert redirected_to(conn) == ~p"/users/log-in"
       refute get_session(conn, :user_token)
     end
@@ -82,6 +84,48 @@ defmodule OollWeb.UserSessionControllerTest do
         post(conn, ~p"/users/log-in", %{
           "user" => %{"email" => user.email, "password" => valid_user_password()}
         })
+
+      refute get_session(conn, :user_token)
+    end
+  end
+
+  describe "POST /users/log-in (email or username)" do
+    test "logs in with the username", %{conn: conn} do
+      user = user_fixture()
+
+      conn =
+        post(conn, ~p"/users/log-in", %{
+          "user" => %{"email" => user.username, "password" => valid_user_password()}
+        })
+
+      assert get_session(conn, :user_token)
+      assert redirected_to(conn) == ~p"/"
+    end
+
+    test "username lookup ignores case and surrounding spaces", %{conn: conn} do
+      user = user_fixture()
+
+      conn =
+        post(conn, ~p"/users/log-in", %{
+          "user" => %{
+            "email" => "  " <> String.upcase(user.username) <> " ",
+            "password" => valid_user_password()
+          }
+        })
+
+      assert get_session(conn, :user_token)
+    end
+
+    test "a wrong password with a valid username gives the same generic error", %{conn: conn} do
+      user = user_fixture()
+
+      conn =
+        post(conn, ~p"/users/log-in", %{
+          "user" => %{"email" => user.username, "password" => "wrong password!"}
+        })
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+               "Invalid email or username, or password"
 
       refute get_session(conn, :user_token)
     end

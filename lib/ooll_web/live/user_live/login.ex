@@ -46,8 +46,8 @@ defmodule OollWeb.UserLive.Login do
           <.input
             readonly={!!@current_scope}
             field={f[:email]}
-            type="email"
-            label="Email"
+            type="text"
+            label="Email or username"
             icon="inbox"
             autocomplete="username"
             spellcheck="false"
@@ -82,12 +82,12 @@ defmodule OollWeb.UserLive.Login do
           class="row gap8"
         >
           <input
-            type="email"
+            type="text"
             name={f[:email].name}
             value={f[:email].value}
             class="input"
-            placeholder="you@example.com"
-            aria-label="Email for a login link"
+            placeholder="you@example.com or username"
+            aria-label="Email or username for a login link"
             required
             readonly={!!@current_scope}
             style="flex:1"
@@ -123,7 +123,7 @@ defmodule OollWeb.UserLive.Login do
 
   def handle_event("submit_magic", %{"user" => %{"email" => email}}, socket) do
     with :ok <- Ooll.RateLimit.check(:auth, "magic:" <> String.downcase(email)),
-         %{} = user <- Accounts.get_user_by_email(email) do
+         %{} = user <- Accounts.get_user_by_login(email) do
       Accounts.deliver_login_instructions(user, &url(~p"/users/log-in/#{&1}"))
     end
 

@@ -27,6 +27,9 @@ defmodule OollWeb.Endpoint do
     from: :ooll,
     gzip: not code_reloading?,
     only: OollWeb.static_paths(),
+    # Root files are requested by their digested name in prod (manifest-<hash>.webmanifest);
+    # :only matches the first path segment exactly, so allow those digested names by prefix.
+    only_matching: ~w(manifest favicon robots offline sw),
     raise_on_missing_only: code_reloading?
 
   # User uploads (local volume, UPLOADS_DIR). Keys are unique, so cache forever.

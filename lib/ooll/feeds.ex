@@ -18,10 +18,10 @@ defmodule Ooll.Feeds do
 
   ## Affinity -------------------------------------------------------------
 
-  @doc "Record that `user_id` engaged with a subject (project/genre/space)."
+  @doc "Record that `user_id` engaged with a subject (project/genre/space/user)."
   def bump(nil, _type, _id, _signal), do: :ok
 
-  def bump(user_id, type, id, signal) when type in ["project", "genre", "space"] do
+  def bump(user_id, type, id, signal) when type in ["project", "genre", "space", "user"] do
     weight = if is_number(signal), do: signal * 1.0, else: Ranking.weight(signal)
     now = DateTime.utc_now(:second)
     half = Ranking.half_life()

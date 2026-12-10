@@ -98,8 +98,8 @@ defmodule OollWeb.GenreLive.Show do
     <Layouts.app flash={@flash} current_scope={@current_scope} nav={@nav} active="genres">
       <div class="page-lead">
         <div class="path-mono"><.link navigate={~p"/genres"}>genre</.link> / {@genre.slug}</div>
-        <h1 class="h-label">
-          <span class="gdot" style={"--gc:var(--c-#{@genre.color})"}></span><span>{@genre.name}</span>
+        <h1 class="h-label" style={"--gc:var(--c-#{@genre.color})"}>
+          <.ico name={OollWeb.Icons.genre_icon(@genre)} class="icon-14 gico" /><span>{@genre.name}</span>
         </h1>
         <p :if={@genre.description}>
           {@genre.description}. Genres are inferred from each pitch and the discussion around it.
