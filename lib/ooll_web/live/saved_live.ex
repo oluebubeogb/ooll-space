@@ -43,7 +43,7 @@ defmodule OollWeb.SavedLive do
         <.hlabel icon="bookmark" tag="h1">Saved</.hlabel>
         <p>Inputs you bookmarked. Only you can see this list.</p>
       </div>
-      <div id="saved" phx-update="stream" phx-viewport-bottom={@more && "load-more"}>
+      <div id="saved" class="feed" phx-update="stream" phx-viewport-bottom={@more && "load-more"}>
         <.input_card :for={{dom_id, i} <- @streams.inputs} input={i} id={dom_id} />
       </div>
       <.endless

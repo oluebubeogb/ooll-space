@@ -217,7 +217,7 @@ defmodule OollWeb.ProfileLive do
         <div class="sortbar">
           <.hlabel icon="package">Built</.hlabel><span class="mono muted">{length(@built)}</span>
         </div>
-        <div class="proj-list" style="padding:0 12px;gap:10px">
+        <div class="proj-list" style="padding:0 14px;gap:10px">
           <.mini_proj :for={p <- @built} p={p} />
         </div>
       </section>
@@ -225,7 +225,7 @@ defmodule OollWeb.ProfileLive do
       <div class="sortbar">
         <.hlabel icon="history">Inputs</.hlabel><span class="mono muted">{num(@user.inputs_count)}</span>
       </div>
-      <div id="profile-inputs" phx-update="stream" phx-viewport-bottom={@more && "load-more"}>
+      <div id="profile-inputs" class="feed" phx-update="stream" phx-viewport-bottom={@more && "load-more"}>
         <.input_card :for={{dom_id, i} <- @streams.inputs} input={i} id={dom_id} />
       </div>
       <.endless more={@more} empty={@empty} empty_text={"#{@user.name} hasn't posted an input yet."} />

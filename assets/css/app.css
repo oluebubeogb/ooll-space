@@ -334,3 +334,59 @@
 .heatmap .heat { max-width: 14px; }
 /* pinned note stays visible while the chat scrolls */
 .chat .pin, .chat-body .pin, #chat-scroll .pin { position: sticky; top: 0; z-index: 2; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+
+/* ---------- Spacing system (shared card / section rhythm) ---------- */
+@layer components {
+  /* Link cards in grids (Spaces, Teams): avatar left, text right, real inner padding */
+  .space-card { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px; min-width: 0; color: inherit; }
+  .space-card > div { flex: 1; min-width: 0; }
+  .space-card .sp-ico { width: 36px; height: 36px; border-radius: 10px; }
+  .space-card .sp-name { gap: 4px; line-height: 1.35; }
+  .space-card .sp-sub { margin-top: 2px; line-height: 1.4; }
+  .space-card p { line-height: 1.5; }
+  .fgrid.two > .card { align-self: stretch; }
+
+  /* Page sections: one rhythm between label and content, and between sections */
+  .search-sec { display: flex; flex-direction: column; gap: 10px; margin-top: 26px; }
+  .search-sec > .h-label { margin-bottom: 2px; }
+  .page-mid > .tabs + .search-sec, .page-mid > .empty + .search-sec { margin-top: 20px; }
+  .page-mid > header + .search-sec, .page-mid > .row + .search-sec { margin-top: 8px; }
+  .search-sec > .empty { padding: 28px 20px; }
+  .page-mid > .empty { padding: 32px 20px; }
+
+  /* Empty states: centred icon, and a card when it stands alone */
+  .empty > svg { display: block; margin: 0 auto; }
+  .card.empty { padding: 28px 20px; }
+
+  /* Tabs never push the page wider than the screen */
+  .tab { flex-shrink: 0; white-space: nowrap; }
+  @media (max-width: 767px) {
+    .tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; max-width: 100%; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab.active::after { bottom: 0; }
+    .topbar-inner, .topbar-inner.topbar-w-space, .topbar-inner.topbar-w-invest, .topbar-inner.topbar-w-two { padding-left: 14px; padding-right: 14px; }
+    .space-card { padding: 14px 16px; }
+    /* default-shell pages: <main> has no padding on mobile, so lead blocks and grids carry their own */
+    .page-lead { padding: 14px 14px 0; margin-bottom: 14px; }
+    .page-lead .filter-row { padding: 0; }
+    .shell main > .tabs { margin: 0 14px 14px; }
+    .shell main > .sortbar, .shell main > .m-only > .sortbar { padding: 0 14px; margin-bottom: 8px; }
+    .genre-grid, .rank-list { padding: 0 14px 20px; }
+    .rank-list { gap: 14px; }
+    .search-sec { margin-top: 22px; }
+    /* team page sits in the default shell, whose <main> has no padding on mobile */
+    .team-head { flex-direction: column; gap: 12px; padding: 14px 14px 0; }
+    .team-stats { gap: 22px; }
+    .filter-row { padding: 0 14px; margin: 12px 0 14px; }
+  }
+}
+
+@layer components {
+  /* Message list panel: same inner padding as the Spaces side panels */
+  .panel.dm-list { padding: 12px; }
+  /* Sticky side columns start level with <main> (grid padding-top 18/20 + nav) */
+  .shell-sp > .sticky-col, .shell-dm > .sticky-col { top: calc(var(--nav-h) + 18px); }
+  .shell-invest > .sticky-col { top: calc(var(--nav-h) + 20px); }
+  /* Large search field spans the page column like the content below it */
+  .search.search-lg { max-width: none; margin: 0; height: 42px; padding: 0 14px; }
+}
