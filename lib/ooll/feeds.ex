@@ -13,6 +13,8 @@ defmodule Ooll.Feeds do
   alias Ooll.Feeds.Affinity
   alias Ooll.Inputs.Input
   alias Ooll.Projects.Project
+  alias Ooll.GitHub.Activity
+  alias Ooll.GitHub.Profile
 
   @page 12
 
@@ -128,7 +130,22 @@ defmodule Ooll.Feeds do
           inserted_at: p.inserted_at
         }
 
-    union_all(inputs, ^projects)
+    activities =
+      from a in Activity,
+        join: gp in Profile,
+        on: gp.id == a.github_profile_id,
+        where: a.publish_status == "published" and is_nil(gp.suppressed_at),
+        select: %{
+          type: "activity",
+          id: a.id,
+          # Activities are not tied to an Ooll project.
+          project_id: fragment("NULL::bigint"),
+          author_id: gp.claimed_by_user_id,
+          hot: a.hot,
+          inserted_at: a.inserted_at
+        }
+
+    inputs |> union_all(^projects) |> union_all(^activities)
   end
 
   @doc """
@@ -309,6 +326,7 @@ defmodule Ooll.Feeds do
   def hydrate(items, viewer_id \\ nil) do
     input_ids = for %{type: "input", id: id} <- items, do: id
     project_ids = for %{type: "project", id: id} <- items, do: id
+    activity_ids = for %{type: "activity", id: id} <- items, do: id
 
     inputs =
       Ooll.Inputs.get_many(input_ids, viewer_id) |> Map.new(&{&1.id, &1})
@@ -316,9 +334,13 @@ defmodule Ooll.Feeds do
     projects =
       Ooll.Projects.get_many(project_ids, viewer_id) |> Map.new(&{&1.id, &1})
 
+    activities =
+      Ooll.GitHub.Activity.get_many(activity_ids) |> Map.new(&{&1.id, &1})
+
     Enum.flat_map(items, fn
       %{type: "input", id: id} -> List.wrap(inputs[id] && {:input, inputs[id]})
       %{type: "project", id: id} -> List.wrap(projects[id] && {:project, projects[id]})
+      %{type: "activity", id: id} -> List.wrap(activities[id] && {:activity, activities[id]})
     end)
   end
 end

@@ -1,7 +1,8 @@
 defmodule Ooll.GitHub.Client do
   @moduledoc """
-  Thin Req-based GitHub REST API client. Adds auth headers, parses rate-limit
-  responses and returns normalized errors. Never logs tokens.
+  Thin Req-based GitHub REST API client. Adds auth headers, conditional
+  requests (ETag), pagination helpers, parses rate-limit responses and
+  returns normalized errors. Never logs tokens.
   """
 
   @api "https://api.github.com"
@@ -20,6 +21,46 @@ defmodule Ooll.GitHub.Client do
   def list_user_repos(login),
     do: get("/users/#{URI.encode_www_form(login)}/repos?per_page=100&sort=pushed")
 
+  def list_org_members(org, opts \\ []) do
+    page = Keyword.get(opts, :page, 1)
+
+    get(
+      "/orgs/#{URI.encode_www_form(org)}/public_members?" <>
+        URI.encode_query(%{"per_page" => 50, "page" => page})
+    )
+  end
+
+  def list_contributors(owner, repo, opts \\ []) do
+    page = Keyword.get(opts, :page, 1)
+
+    get(
+      "/repos/#{URI.encode_www_form(owner)}/#{URI.encode_www_form(repo)}/contributors?" <>
+        URI.encode_query(%{"per_page" => Keyword.get(opts, :per_page, 10), "page" => page})
+    )
+  end
+
+  def list_releases(owner, repo, opts \\ []) do
+    params = %{
+      "per_page" => Keyword.get(opts, :per_page, 10),
+      "page" => Keyword.get(opts, :page, 1)
+    }
+
+    get("/repos/#{URI.encode_www_form(owner)}/#{URI.encode_www_form(repo)}/releases?" <> URI.encode_query(params))
+  end
+
+  def list_commits(owner, repo, opts \\ []) do
+    params =
+      %{"per_page" => Keyword.get(opts, :per_page, 20), "page" => Keyword.get(opts, :page, 1)}
+      |> then(fn p ->
+        case Keyword.get(opts, :since) do
+          nil -> p
+          since -> Map.put(p, "since", since)
+        end
+      end)
+
+    get("/repos/#{URI.encode_www_form(owner)}/#{URI.encode_www_form(repo)}/commits?" <> URI.encode_query(params))
+  end
+
   def search_repos(query, opts \\ []) do
     params = %{
       "q" => query,
@@ -32,7 +73,11 @@ defmodule Ooll.GitHub.Client do
     get("/search/repositories?" <> URI.encode_query(params))
   end
 
-  defp get(path, opts \\ []) do
+  @doc """
+  GET request that also returns the ETag. Pass `etag:` to make the request
+  conditional; a 304 response returns `{:ok, :not_modified, %{etag: etag}}`.
+  """
+  def get_with_meta(path, opts \\ []) do
     token = Keyword.get(opts, :token) || Application.get_env(:ooll, :github_token)
 
     headers =
@@ -41,11 +86,24 @@ defmodule Ooll.GitHub.Client do
         {"user-agent", @ua},
         {"x-github-api-version", "2022-11-28"}
       ] ++
-        if(token in [nil, ""], do: [], else: [{"authorization", "Bearer #{token}"}])
+        if(token in [nil, ""], do: [], else: [{"authorization", "Bearer #{token}"}]) ++
+        case Keyword.get(opts, :etag) do
+          nil -> []
+          etag -> [{"if-none-match", etag}]
+        end
 
     case Req.get(@api <> path, headers: headers, receive_timeout: 10_000, retry: false) do
-      {:ok, %Req.Response{status: 200, body: body}} ->
-        {:ok, body}
+      {:ok, %Req.Response{status: 304, headers: resp_headers}} ->
+        {:ok, :not_modified, %{etag: header(resp_headers, "etag") || Keyword.get(opts, :etag)}}
+
+      {:ok, %Req.Response{status: 200, body: body, headers: resp_headers}} ->
+        {:ok, body,
+         %{
+           etag: header(resp_headers, "etag"),
+           rate_remaining: parse_int(header(resp_headers, "x-ratelimit-remaining")),
+           rate_reset: reset_at(resp_headers),
+           link: header(resp_headers, "link")
+         }}
 
       {:ok, %Req.Response{status: 404}} ->
         {:error, :not_found}
@@ -63,19 +121,43 @@ defmodule Ooll.GitHub.Client do
     end
   end
 
+  defp get(path, opts \\ []) do
+    case get_with_meta(path, opts) do
+      {:ok, body, _meta} -> {:ok, body}
+      other -> other
+    end
+  end
+
+  defp header(headers, name) do
+    case Map.get(headers, name) do
+      [v | _] -> v
+      _ -> nil
+    end
+  end
+
+  defp parse_int(nil), do: nil
+
+  defp parse_int(str) when is_binary(str) do
+    case Integer.parse(String.trim(str)) do
+      {i, _} -> i
+      _ -> nil
+    end
+  end
+
+  defp parse_int(_), do: nil
+
   defp rate_limited?(headers) do
-    Map.get(headers, "x-ratelimit-remaining") == ["0"] or
-      headers |> Map.get("retry-after") |> List.first() != nil
+    header(headers, "x-ratelimit-remaining") == "0" or header(headers, "retry-after") != nil
   end
 
   defp reset_at(headers) do
-    with [value | _] <- Map.get(headers, "x-ratelimit-reset"),
+    with value when is_binary(value) <- header(headers, "x-ratelimit-reset"),
          {unix, _} <- Integer.parse(String.trim(value)),
          {:ok, dt} <- DateTime.from_unix(unix) do
       dt
     else
       _ ->
-        with [value | _] <- Map.get(headers, "retry-after"),
+        with value when is_binary(value) <- header(headers, "retry-after"),
              {seconds, _} <- Integer.parse(String.trim(value)) do
           DateTime.add(DateTime.utc_now(:second), seconds, :second)
         else

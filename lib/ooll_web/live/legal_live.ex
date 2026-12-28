@@ -86,9 +86,18 @@ defmodule OollWeb.LegalLive do
           <p class="t-sm fg2">
             If you sign in with Google or GitHub, we receive your email address, public profile name and avatar from that provider. We use them only to create or open your account. We do not post on your behalf. When you claim a GitHub profile, we read your numeric GitHub user ID from the GitHub API to confirm that the profile is yours.
           </p>
-          <h2>Public GitHub profiles</h2>
+          <h2>Public GitHub profiles and activity</h2>
           <p class="t-sm fg2">
-            We may import public GitHub profile and repository information. We do not send email to imported people. Imported profiles are marked as unclaimed. Anyone can ask us to remove or block a profile.
+            We may import public GitHub profile and repository information. We collect public fields only: GitHub numeric ID, username, name, bio, avatar, location (if public), public repository names, descriptions, languages, topics, stars, releases and public commit metadata. We do not access private repositories or hidden email addresses. We do not send email to imported people.
+          </p>
+          <p class="t-sm fg2">
+            Imported profiles show a grey unclaimed badge until the owner claims them with GitHub sign-in. Claiming proves control of the GitHub account. It does not add the verified check.
+          </p>
+          <p class="t-sm fg2">
+            We refresh public profile data every few weeks. We check releases and commits for active public repositories about every 12 hours. Automated feed entries are labelled "GitHub activity · Automatically generated" and always link to the original GitHub source. A claimed owner can turn automated posts off in settings.
+          </p>
+          <p class="t-sm fg2">
+            Anyone can ask us to remove or block a profile or repository. Use the "Report or request removal" button on the profile, or email us. A blocked identity or repository is not imported again and its entries are hidden.
           </p>
           <h2>Cookies</h2>
           <p class="t-sm fg2">

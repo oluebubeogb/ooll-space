@@ -11,7 +11,7 @@ defmodule OollWeb.AdminLive do
   alias Ooll.GitHub.Discovery
   alias OollWeb.LiveHooks
 
-  @tabs ~w(reports users projects spaces orgs discovery)
+  @tabs ~w(reports users projects spaces orgs)
 
   @impl true
   def mount(_params, _session, socket) do
@@ -110,6 +110,20 @@ defmodule OollWeb.AdminLive do
           title: String.slice(c.body, 0, 80),
           url: "/#{c.input.short_id}/c/#{c.id}",
           hidden: c.hidden_at != nil
+        }
+    end
+  end
+
+  defp subject(%{subject_type: "github_profile", subject_id: id}) do
+    case Repo.get(Ooll.GitHub.Profile, id) do
+      nil ->
+        nil
+
+      p ->
+        %{
+          title: p.name || p.login,
+          url: "/u/#{p.login}",
+          hidden: p.suppressed_at != nil
         }
     end
   end
@@ -308,14 +322,16 @@ defmodule OollWeb.AdminLive do
                 {"users", "users", "People"},
                 {"projects", "layers", "Projects"},
                 {"spaces", "spaces", "Spaces"},
-                {"orgs", "building", "Organisations"},
-                {"discovery", "gh", "Discovery"}
+                {"orgs", "building", "Organisations"}
               ]
             }
             patch={~p"/admin/#{t}"}
             class={["tab", @tab == t && "active"]}
           >
             <.ico name={i} class="icon-14" /> {l}
+          </.link>
+          <.link navigate={~p"/admin/developer-discovery"} class="tab tab-gh">
+            <.ico name="gh" class="icon-14" /> Developer discovery
           </.link>
         </div>
         <form

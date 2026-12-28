@@ -44,6 +44,7 @@ defmodule OollWeb.ProfileLive do
        page_title: "#{user.name} (@#{user.username})",
        offset: 0,
        more: true,
+       report_open: false,
        meta: %{
          title: "#{user.name} on ooll.space",
          description: user.headline || user.bio || "#{user.name} builds in public on ooll.space",
@@ -68,6 +69,7 @@ defmodule OollWeb.ProfileLive do
        page_title: "#{profile.name || profile.login} (@#{profile.login})",
        offset: 0,
        more: false,
+       report_open: false,
        meta: %{
          title: "#{profile.name || profile.login} on ooll.space",
          description: profile.bio || "GitHub-discovered developer profile on ooll.space",
@@ -111,6 +113,24 @@ defmodule OollWeb.ProfileLive do
   defp level(_), do: 4
 
   @impl true
+  def handle_event("toggle-report", _, %{assigns: %{gh: gh}} = socket) when is_map(gh),
+    do: {:noreply, update(socket, :report_open, &(!&1))}
+
+  def handle_event("report", %{"report" => attrs}, %{assigns: %{gh: gh}} = socket)
+      when is_map(gh) do
+    user = LiveHooks.current_user(socket)
+
+    if user && Ooll.RateLimit.check(:report, user.id) == :ok do
+      Ooll.Moderation.report(
+        user,
+        Map.merge(attrs, %{"subject_type" => "github_profile", "subject_id" => gh.id})
+      )
+    end
+
+    {:noreply,
+     socket |> assign(report_open: false) |> put_flash(:info, "Thanks, an admin will review it.")}
+  end
+
   def handle_event("load-more", _, %{assigns: %{gh: gh}} = socket) when is_map(gh),
     do: {:noreply, socket}
 
@@ -151,7 +171,7 @@ defmodule OollWeb.ProfileLive do
           <span class="av av-lg av-c0"><img src={@gh.avatar_url} alt="" /></span>
           <div class="grow" style="min-width:0">
             <h1 style="display:flex;align-items:center;font-size:16px;font-weight:600">
-              {@gh.name || @gh.login}
+              {@gh.name || @gh.login}<.vb kind={github_badge(@gh)} />
             </h1>
             <div class="t-sm muted">
               @{@gh.login}{if @gh.location, do: " · #{@gh.location}"}
@@ -202,8 +222,13 @@ defmodule OollWeb.ProfileLive do
           <% end %>
         </div>
         <p class="t-xs muted" style="padding:0 16px 12px">
-          Claiming requires GitHub verification. This profile uses public GitHub data only. It is not verified with Ooll Space until claimed.
+          Claiming confirms you control this GitHub account. It does not add the verified check. This profile uses public GitHub data only.
         </p>
+        <div style="padding:0 16px 12px">
+          <button type="button" class="btn btn-ghost" style="height:30px" phx-click="toggle-report">
+            <.ico name="flag" class="icon-14" /> Report or request removal
+          </button>
+        </div>
         <div class="profile-stats">
           <div class="stat-box">
             <div class="n">{num(@gh.public_repos)}</div><div class="l">Public repos</div>
@@ -244,6 +269,31 @@ defmodule OollWeb.ProfileLive do
         </div>
         <p :if={@gh.repositories == []} class="empty">No public repositories imported yet.</p>
       </section>
+
+      <div :if={@report_open} class="modal-root">
+        <div class="modal-backdrop" phx-click="toggle-report"></div>
+        <div class="modal" role="dialog" aria-modal="true">
+          <div class="modal-head">
+            <h2 class="h-label"><.ico name="flag" class="icon-14" /><span>Report this profile</span></h2>
+          </div>
+          <.form for={%{}} as={:report} phx-submit="report" class="fgrid">
+            <select name="report[reason]" class="select">
+              <option :for={r <- Ooll.Moderation.Report.reasons()} value={r}>
+                {String.capitalize(r)}
+              </option>
+            </select>
+            <textarea
+              name="report[details]"
+              class="textarea"
+              rows="3"
+              placeholder="This is my profile, or this profile is wrong (optional)"
+            ></textarea>
+            <div class="row gap8" style="justify-content:flex-end">
+              <button type="button" class="btn btn-ghost" phx-click="toggle-report">Cancel</button><button class="btn btn-danger">Report</button>
+            </div>
+          </.form>
+        </div>
+      </div>
     </Layouts.app>
     """
   end

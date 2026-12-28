@@ -19,6 +19,7 @@ defmodule Ooll.GitHub.Profile do
     field :claimed_at, :utc_datetime
     field :suppressed_at, :utc_datetime
     field :automation_enabled, :boolean, default: true
+    field :discovered_via, :string, default: "manual"
     belongs_to :claimed_by, Ooll.Accounts.User, foreign_key: :claimed_by_user_id
 
     has_many :profile_repositories, Ooll.GitHub.ProfileRepository
@@ -42,7 +43,8 @@ defmodule Ooll.GitHub.Profile do
       :imported_at,
       :last_synced_at,
       :sync_status,
-      :automation_enabled
+      :automation_enabled,
+      :discovered_via
     ])
     |> validate_required([:github_user_id, :login])
     |> validate_length(:login, max: 39)

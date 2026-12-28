@@ -36,6 +36,16 @@ defmodule Ooll.GitHub.Claims do
     end
   end
 
+  @doc "Removes pending claim attempts that passed their expiry time."
+  def cleanup_expired do
+    now = DateTime.utc_now(:second)
+
+    Repo.delete_all(
+      from a in ClaimAttempt,
+        where: a.status == "pending" and a.expires_at < ^now
+    )
+  end
+
   def get_attempt(id) do
     case Integer.parse(to_string(id)) do
       {n, ""} -> Repo.get(ClaimAttempt, n)

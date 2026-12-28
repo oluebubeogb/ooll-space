@@ -90,6 +90,8 @@ config :ooll, :oauth,
 
 config :ooll, :github_token, env.("GITHUB_TOKEN", nil)
 config :ooll, :github_discovery_enabled, bool.("GITHUB_DISCOVERY_ENABLED", true)
+config :ooll, :github_activity_sync_enabled, bool.("GITHUB_ACTIVITY_SYNC_ENABLED", true)
+config :ooll, :github_auto_publish_enabled, bool.("GITHUB_AUTO_PUBLISH_ENABLED", true)
 config :ooll, :github_discovery_batch_limit, String.to_integer(env.("GITHUB_DISCOVERY_BATCH_LIMIT", "25"))
 
 # Phone OTP through Termii (disabled by default; seam only)

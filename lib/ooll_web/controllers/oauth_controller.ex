@@ -119,7 +119,10 @@ defmodule OollWeb.OAuthController do
          {:ok, gh_user} <- github_user_from_token(token),
          {:ok, profile} <- Claims.complete_claim(attempt, user, gh_user["id"]) do
       conn
-      |> put_flash(:info, "Profile claimed. You now control this GitHub-discovered profile.")
+      |> put_flash(
+        :info,
+        "Profile claimed. You now control this GitHub-discovered profile. Claiming does not add the verified check."
+      )
       |> redirect(to: ~p"/u/#{profile.login}")
     else
       {:error, reason} when reason in [:already_claimed, :suppressed, :mismatch, :expired] ->

@@ -146,6 +146,8 @@ defmodule OollWeb.FeedLive do
               <.input_card input={i} id={dom_id} />
             <% {:project, p} -> %>
               <.project_card project={p} id={dom_id} />
+            <% {:activity, a} -> %>
+              <.activity_card activity={a} id={dom_id} />
           <% end %>
         <% end %>
       </div>

@@ -60,7 +60,11 @@ config :ooll, Oban,
      crontab: [
        {"*/30 * * * *", Ooll.Workers.RefreshLinks},
        {"17 * * * *", Ooll.Workers.ReclassifyStale},
-       {"0 4 * * *", Ooll.Workers.PruneAffinities}
+       {"0 4 * * *", Ooll.Workers.PruneAffinities},
+       {"15 5 * * *", Ooll.Workers.GitHubDiscoveryCron},
+       {"0 3 * * *", Ooll.Workers.GitHubProfileRefresh},
+       {"0 */12 * * *", Ooll.Workers.GitHubActivityRefresh},
+       {"40 4 * * *", Ooll.Workers.GitHubClaimCleanup}
      ]}
   ]
 
@@ -81,6 +85,8 @@ config :ooll, :github_token, nil
 
 # GitHub developer discovery (manual admin import, unclaimed profiles, claiming)
 config :ooll, :github_discovery_enabled, true
+config :ooll, :github_activity_sync_enabled, true
+config :ooll, :github_auto_publish_enabled, true
 config :ooll, :github_discovery_batch_limit, 25
 
 # Configure esbuild (the version is required)

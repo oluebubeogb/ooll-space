@@ -71,7 +71,7 @@ defmodule OollWeb.Router do
         {OollWeb.LiveHooks, :default}
       ] do
       live "/admin", AdminLive, :dashboard
-      live "/admin/developer-discovery", AdminLive, :discovery
+      live "/admin/developer-discovery", DiscoveryLive, :index
       live "/admin/:tab", AdminLive, :tab
     end
 

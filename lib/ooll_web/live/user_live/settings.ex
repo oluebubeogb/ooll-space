@@ -129,6 +129,29 @@ defmodule OollWeb.UserLive.Settings do
           </.form>
         </section>
 
+        <section :if={@gh_owned} class="card form-card" style="padding:20px;margin-top:14px">
+          <div class="rail-head">
+            <.hlabel icon="gh">GitHub activity</.hlabel><span class={["tag", if(@gh_owned.automation_enabled, do: "tag-live", else: "tag-early")]}>{if @gh_owned.automation_enabled, do: "automated posts on", else: "automated posts off"}</span>
+          </div>
+          <p class="t-sm fg2" style="margin:8px 0">
+            You claimed <b>@{@gh_owned.login}</b>. Automated GitHub entries are labelled and link to the source. You can stop them at any time. Old entries keep their source links.
+          </p>
+          <div class="row gap8" style="flex-wrap:wrap">
+            <.link navigate={~p"/u/#{@gh_owned.login}"} class="btn btn-soft"><.ico
+              name="user"
+              class="icon-14"
+            /> View profile</.link>
+            <button type="button" class="btn btn-ghost" phx-click="toggle_gh_automation">
+              <.ico name="gh" class="icon-14" /> {if @gh_owned.automation_enabled,
+                do: "Turn off automated posts",
+                else: "Turn on automated posts"}
+            </button>
+          </div>
+          <p class="t-xs muted" style="margin-top:8px">
+            Claiming proves you control the GitHub account. It does not add the verified check.
+          </p>
+        </section>
+
         <section class="card form-card" style="padding:20px;margin-top:14px">
           <div class="rail-head">
             <.hlabel icon="inbox">Email</.hlabel><span :if={!@sudo} class="t-xs muted">you'll be asked to log in again</span>
@@ -228,6 +251,7 @@ defmodule OollWeb.UserLive.Settings do
       |> assign(:email_form, to_form(email_changeset))
       |> assign(:password_form, to_form(password_changeset))
       |> assign(:trigger_submit, false)
+      |> assign(:gh_owned, Ooll.GitHub.Discovery.claimed_profile_for_user(user.id))
       |> assign(:page_title, "Settings")
       |> assign(:sudo, Accounts.sudo_mode?(user, -10))
       |> assign_profile(Accounts.change_profile(user), user)
@@ -262,6 +286,21 @@ defmodule OollWeb.UserLive.Settings do
     |> Map.put("roles", [params["roles_text"] || ""])
     |> Map.put("links", links)
     |> Map.update("country", nil, &if(&1 in [nil, ""], do: nil, else: &1))
+  end
+
+  def handle_event("toggle_gh_automation", _, socket) do
+    case socket.assigns[:gh_owned] do
+      nil ->
+        {:noreply, socket}
+
+      profile ->
+        {:ok, updated} = Ooll.GitHub.Discovery.set_automation(profile, !profile.automation_enabled)
+
+        {:noreply,
+         socket
+         |> assign(:gh_owned, updated)
+         |> put_flash(:info, if(updated.automation_enabled, do: "Automated posts are on", else: "Automated posts are off"))}
+    end
   end
 
   @impl true

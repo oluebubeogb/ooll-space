@@ -94,19 +94,32 @@ defmodule OollWeb.UI do
   def vb(%{kind: nil} = assigns), do: ~H""
 
   def vb(assigns) do
-    assigns =
-      assign(assigns,
-        cls: if(assigns.kind == "org", do: "vb org", else: "vb"),
-        label: if(assigns.kind == "org", do: "Verified organisation", else: "Verified")
-      )
+    {cls, label, mark} =
+      case assigns.kind do
+        "org" ->
+          {"vb org", "Verified organisation", ~S(<path class="k" d="m8.6 12.2 2.4 2.4 4.5-4.8" />)}
+
+        "unclaimed" ->
+          {"vb unclaimed", "Unclaimed GitHub-discovered profile",
+           ~S(<path class="k" d="M12 7.4v5.8M12 16.4v.2" />)}
+
+        _ ->
+          {"vb", "Verified", ~S(<path class="k" d="m8.6 12.2 2.4 2.4 4.5-4.8" />)}
+      end
+
+    assigns = assign(assigns, cls: cls, label: label, mark: mark)
 
     ~H"""
     <svg class={@cls} viewBox="0 0 24 24" role="img" aria-label={@label}><title>{@label}</title><path
       class="b"
       d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"
-    /><path class="k" d="m8.6 12.2 2.4 2.4 4.5-4.8" /></svg>
+    />{Phoenix.HTML.raw(@mark)}</svg>
     """
   end
+
+  @doc "GitHub-discovered profiles show a grey unclaimed badge until verified separately."
+  def github_badge(%{claimed_by_user_id: nil}), do: "unclaimed"
+  def github_badge(_), do: nil
 
   def user_badge(%User{verified: true, kind: "org"}), do: "org"
   def user_badge(%User{verified: true}), do: "user"
@@ -431,6 +444,55 @@ defmodule OollWeb.UI do
     </article>
     """
   end
+
+  # ---------------------------------------------------------------- GitHub activity card
+  attr :activity, :any, required: true
+  attr :id, :string, required: true
+
+  def activity_card(assigns) do
+    a = assigns.activity
+    profile = a.profile
+    assigns = assign(assigns, a: a, p: profile, repo: a.repository)
+
+    ~H"""
+    <article class={["card", "post", "act-card"]} id={@id}>
+      <.link navigate={~p"/u/#{@p.login}"} aria-label={@p.name || @p.login}>
+        <span class="av av-c0 act-av">
+          <img :if={@p.avatar_url} src={@p.avatar_url} alt="" loading="lazy" />
+          <span :if={!@p.avatar_url}>{String.first(@p.login || "?")}</span>
+        </span>
+      </.link>
+      <div class="grow" style="min-width:0">
+        <div class="post-head">
+          <.link navigate={~p"/u/#{@p.login}"} class="name">{@p.name || @p.login}</.link><.vb
+            kind={github_badge(@p)}
+          />
+          <span class="act-label"><.ico name="gh" class="icon-12" /> GitHub activity · Automatically generated</span>
+        </div>
+        <div class="plinkrow">
+          <span :if={@repo} class="plink act-repo"><.ico name="package" class="icon-14" />{@repo.full_name}</span>
+          <span class="kind">{event_label(@a.event_type)}</span>
+          <span :if={@a.source_created_at} class="kind">· {ago(@a.source_created_at)}</span>
+        </div>
+        <h2 class="post-title">{@a.title}</h2>
+        <p :if={@a.body not in [nil, ""]} class="post-body clamp-m">{@a.body}</p>
+        <div class="act-source">
+          <a href={@a.source_url} target="_blank" rel="noopener noreferrer nofollow ugc" class="t-xs semi">
+            <.ico name="ext" class="icon-12" /> View on GitHub</a>
+          <span :if={@a.source_created_at} class="t-xs muted">
+            · {Calendar.strftime(@a.source_created_at, "%d %b %Y")}
+          </span>
+          <span class="t-xs muted">· Source: GitHub public data</span>
+        </div>
+      </div>
+    </article>
+    """
+  end
+
+  defp event_label("release"), do: "Release"
+  defp event_label("new_repository"), do: "New public repository"
+  defp event_label("pushed"), do: "Push activity"
+  defp event_label(other), do: to_string(other)
 
   # ---------------------------------------------------------------- project card
   attr :project, :any, required: true

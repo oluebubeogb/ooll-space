@@ -22,7 +22,7 @@ defmodule Ooll.Moderation.Report do
     report
     |> cast(attrs, [:subject_type, :subject_id, :reason, :details])
     |> validate_required([:subject_type, :subject_id, :reason])
-    |> validate_inclusion(:subject_type, ~w(project input comment user space message))
+    |> validate_inclusion(:subject_type, ~w(project input comment user space message github_profile))
     |> validate_inclusion(:reason, @reasons)
     |> validate_length(:details, max: 1000)
   end
