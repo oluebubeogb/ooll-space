@@ -5,12 +5,61 @@ defmodule Ooll.GitHub.Activity do
   profiles. Stores checkpoints per repository endpoint. No duplicate events
   are created: the stable external event ID is unique.
   """
+  use Ecto.Schema
+  import Ecto.Changeset
   import Ecto.Query
   alias Ooll.Repo
   alias Ooll.GitHub.{Client, Policy, Profile, Repository, SyncState}
 
   @bot_logins ~w(dependabot dependabot-preview github-actions renovate greenkeeper)
   @max_repos 10
+  @event_types ~w(release new_repository pushed)
+
+  schema "github_activities" do
+    belongs_to :profile, Ooll.GitHub.Profile, foreign_key: :github_profile_id
+    belongs_to :repository, Ooll.GitHub.Repository, foreign_key: :github_repository_id
+    field :external_event_id, :string
+    field :event_type, :string
+    field :source_url, :string
+    field :source_created_at, :utc_datetime
+    field :payload, :map, default: %{}
+    field :content_fingerprint, :string
+    field :processed_at, :utc_datetime
+    field :publish_status, :string, default: "pending"
+    field :ignored_reason, :string
+    field :published_at, :utc_datetime
+    field :title, :string
+    field :body, :string
+    field :hot, :float, default: 0.0
+
+    timestamps(type: :utc_datetime)
+  end
+
+  def changeset(activity, attrs) do
+    activity
+    |> cast(attrs, [
+      :github_profile_id,
+      :github_repository_id,
+      :external_event_id,
+      :event_type,
+      :source_url,
+      :source_created_at,
+      :payload,
+      :content_fingerprint,
+      :processed_at,
+      :publish_status,
+      :ignored_reason,
+      :published_at,
+      :title,
+      :body,
+      :hot
+    ])
+    |> validate_required([:github_profile_id, :external_event_id, :event_type])
+    |> unique_constraint(:external_event_id)
+  end
+
+  @doc "Event types this engine can produce."
+  def event_types, do: @event_types
 
   defp client, do: Application.get_env(:ooll, :github_client, Client)
 
@@ -273,11 +322,11 @@ defmodule Ooll.GitHub.Activity do
     fingerprint = fingerprint(attrs)
     now = DateTime.utc_now(:second)
 
-    case Repo.get_by(Ooll.GitHub.Activity, external_event_id: attrs.external_event_id) do
+    case Repo.get_by(__MODULE__, external_event_id: attrs.external_event_id) do
       nil ->
         cs =
-          %Ooll.GitHub.Activity{}
-          |> Ooll.GitHub.Activity.changeset(
+          %__MODULE__{}
+          |> changeset(
             Map.merge(attrs, %{
               github_profile_id: profile.id,
               github_repository_id: repo.id,
@@ -300,7 +349,7 @@ defmodule Ooll.GitHub.Activity do
             :duplicate
         end
 
-      %Ooll.GitHub.Activity{publish_status: "pending"} = existing ->
+      %__MODULE__{publish_status: "pending"} = existing ->
         existing
         |> Ecto.Changeset.change(
           payload: attrs.payload,
@@ -310,7 +359,7 @@ defmodule Ooll.GitHub.Activity do
         )
         |> Repo.update()
 
-        case Ooll.GitHub.Publishing.decide_and_publish(Repo.get(Ooll.GitHub.Activity, existing.id)) do
+        case Ooll.GitHub.Publishing.decide_and_publish(Repo.get(__MODULE__, existing.id)) do
           {:ok, %{publish_status: "published"}} -> :created
           {:ok, %{publish_status: "ignored"}} -> :ignored
           _ -> :pending

@@ -7,7 +7,7 @@ defmodule Ooll.GitHub.Publishing do
   """
   import Ecto.Query
   alias Ooll.{Repo, Ranking}
-  alias Ooll.GitHub.{Activity, Policy, Profile, Repository, Suppression}
+  alias Ooll.GitHub.{Activity, Discovery, Policy, Profile, Repository}
 
   @doc "Publishes every pending event that the policy allows (bounded)."
   def sweep(limit \\ 100) do
@@ -52,7 +52,7 @@ defmodule Ooll.GitHub.Publishing do
       profile == nil or profile.suppressed_at != nil ->
         ignore(event, "profile_suppressed")
 
-      Suppression.repo_suppressed?(repo && repo.full_name) ->
+      Discovery.repository_suppressed?(repo) ->
         ignore(event, "repository_suppressed")
 
       profile.claimed_by_user_id != nil and profile.automation_enabled == false ->

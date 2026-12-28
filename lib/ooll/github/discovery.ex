@@ -239,14 +239,13 @@ defmodule Ooll.GitHub.Discovery do
       acc
       |> Map.values()
       |> Enum.map(fn c ->
-        %{
-          c
-          | languages: c.languages |> MapSet.to_list() |> Enum.sort(),
-            topics: c.topics |> MapSet.to_list() |> Enum.sort(),
-            repos: c.repos |> MapSet.to_list() |> Enum.sort(),
-            existing_profile_id: Map.get(profiles, c.github_user_id),
-            existing_ooll_user: Map.get(ooll_users, c.github_user_id)
-        }
+        Map.merge(c, %{
+          languages: c.languages |> MapSet.to_list() |> Enum.sort(),
+          topics: c.topics |> MapSet.to_list() |> Enum.sort(),
+          repos: c.repos |> MapSet.to_list() |> Enum.sort(),
+          existing_profile_id: Map.get(profiles, c.github_user_id),
+          existing_ooll_user: Map.get(ooll_users, c.github_user_id)
+        })
       end)
       |> Enum.sort_by(fn c -> {c.suppressed?, c.existing_profile_id != nil, -c.stars_count, c.login} end)
 
@@ -497,10 +496,10 @@ defmodule Ooll.GitHub.Discovery do
 
       profile ->
         profile =
-          Repo.preload(profile,
-            repositories: from(r in Repository, order_by: [desc: r.pushed_at]),
-            claimed_by: []
-          )
+          Repo.preload(profile, [:repositories, :claimed_by])
+          |> Map.update!(:repositories, fn repos ->
+            Enum.sort_by(repos, fn r -> (r.pushed_at && DateTime.to_unix(r.pushed_at)) || 0 end, :desc)
+          end)
 
         activities =
           Repo.all(

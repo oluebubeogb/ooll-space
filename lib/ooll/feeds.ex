@@ -139,7 +139,7 @@ defmodule Ooll.Feeds do
           type: "activity",
           id: a.id,
           # Activities are not tied to an Ooll project.
-          project_id: fragment("NULL::bigint"),
+          project_id: type(fragment("CAST(NULL AS bigint)"), :id),
           author_id: gp.claimed_by_user_id,
           hot: a.hot,
           inserted_at: a.inserted_at
