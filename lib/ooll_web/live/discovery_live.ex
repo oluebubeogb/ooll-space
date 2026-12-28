@@ -417,6 +417,10 @@ defmodule OollWeb.DiscoveryLive do
     end
   end
 
+  defp role_label("owner"), do: "repository owner"
+  defp role_label("profile"), do: "GitHub account"
+  defp role_label(_), do: "contributor"
+
   defp event_label("release"), do: "Release"
   defp event_label("new_repository"), do: "New repo"
   defp event_label("pushed"), do: "Push"
@@ -792,7 +796,7 @@ defmodule OollWeb.DiscoveryLive do
                     <a href={c.html_url} target="_blank" rel="noopener noreferrer">@{c.login}</a><.vb :if={!c.existing_profile_id && !c.suppressed?} kind="unclaimed" />
                   </div>
                   <div class="t-xs muted">
-                    {if c.role == "owner", do: "repository owner", else: "contributor"} · ★ {num(c.stars_count)}
+                    {role_label(c.role)} · ★ {num(c.stars_count)}
                   </div>
                 </div>
               </div>

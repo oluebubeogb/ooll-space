@@ -142,11 +142,14 @@ defmodule Ooll.GitHub.Discovery do
     else
       page = max(int(filters["page"], 1), 1)
       per_page = min(max(int(Keyword.get(opts, :per_page, 20), 20), 1), 50)
-      query = search_query(filters)
+      hint = query_hint(filters)
+      query_filters = if hint && url_like?(filters["q"]), do: Map.put(filters, "q", hint), else: filters
+      query = search_query(query_filters)
 
       case client().search_repos(query, page: page, per_page: per_page) do
         {:ok, %{"items" => items} = body} when is_list(items) ->
-          {:ok, build_candidates(items, body, query, page, per_page, opts)}
+          {:ok,
+           build_candidates(items, body, query, page, per_page, Keyword.put(opts, :profile_hint, hint))}
 
         {:ok, _} ->
           {:error, :bad_response}
@@ -156,6 +159,38 @@ defmodule Ooll.GitHub.Discovery do
       end
     end
   end
+
+  # A username, @username, profile URL or repository URL in the keywords box
+  # resolves to one GitHub login so that account is always a candidate.
+  defp query_hint(filters) do
+    q = filters["q"] |> to_string() |> String.trim()
+
+    cond do
+      q == "" ->
+        nil
+
+      url_like?(q) ->
+        case URL.parse(q) do
+          {:ok, %{type: :profile, login: login}} -> login
+          {:ok, %{type: :repository, owner: owner}} -> owner
+          _ -> nil
+        end
+
+      String.contains?(q, [" ", ",", "|"]) ->
+        nil
+
+      true ->
+        login = String.trim_leading(q, "@")
+
+        case URL.parse(login) do
+          {:ok, %{type: :profile, login: l}} -> l
+          _ -> nil
+        end
+    end
+  end
+
+  defp url_like?(q) when is_binary(q), do: Regex.match?(~r/^https?:\/\//i, String.trim(q))
+  defp url_like?(_), do: false
 
   @doc "Builds a GitHub repository search query from admin filters."
   def search_query(filters) do
@@ -208,6 +243,7 @@ defmodule Ooll.GitHub.Discovery do
     suppressed_repos = suppressed_repo_names()
 
     items = Enum.reject(items, &(&1["full_name"] in suppressed_repos))
+    hint = Keyword.get(opts, :profile_hint)
 
     acc =
       items
@@ -230,6 +266,7 @@ defmodule Ooll.GitHub.Discovery do
           acc
         end
       end)
+      |> add_profile_candidate(hint, suppressed_users)
 
     ids = Map.keys(acc)
     profiles = existing_profiles(ids)
@@ -260,6 +297,66 @@ defmodule Ooll.GitHub.Discovery do
         "Results come from public repository metadata (owners and contributors of matched repositories). They are repository-derived candidates, not a complete list of developers."
     }
   end
+
+  defp add_profile_candidate(acc, nil, _suppressed_users), do: acc
+
+  defp add_profile_candidate(acc, login, suppressed_users) when is_binary(login) do
+    case client().get_user(login) do
+      {:ok, %{"id" => id, "login" => login} = user}
+      when is_integer(id) and is_binary(login) ->
+        if Map.has_key?(acc, id) or not eligible_person?(login, user["type"] || "User") do
+          acc
+        else
+          repos =
+            case client().list_user_repos(login) do
+              {:ok, list} when is_list(list) -> Enum.reject(list, &(&1["fork"] == true))
+              _ -> []
+            end
+
+          top =
+            repos
+            |> Enum.sort_by(&(-int(&1["stargazers_count"], 0)))
+            |> List.first()
+
+          entry = %{
+            github_user_id: id,
+            login: login,
+            avatar_url: user["avatar_url"],
+            html_url: user["html_url"] || "https://github.com/#{login}",
+            role: "profile",
+            contributions: 0,
+            stars_count: int((top || %{})["stargazers_count"], 0),
+            primary_language: top && top["language"],
+            languages: MapSet.new(),
+            topics: MapSet.new(),
+            repos: MapSet.new(),
+            source_repo: (top && top["full_name"]) || login,
+            source_url:
+              (top && top["html_url"]) || user["html_url"] ||
+                "https://github.com/#{login}",
+            suppressed?: MapSet.member?(suppressed_users, id)
+          }
+
+          entry =
+            Enum.reduce(repos, entry, fn repo, e ->
+              e
+              |> Map.put(:languages, maybe_put(e.languages, repo["language"]))
+              |> Map.put(
+                :topics,
+                Enum.reduce(List.wrap(repo["topics"]), e.topics, &maybe_put(&2, &1))
+              )
+              |> Map.put(:repos, maybe_put(e.repos, repo["full_name"]))
+            end)
+
+          Map.put(acc, id, entry)
+        end
+
+      _ ->
+        acc
+    end
+  end
+
+  defp add_profile_candidate(acc, _login, _suppressed_users), do: acc
 
   defp add_candidate(acc, person, repo, role, suppressed_users) do
     id = person["id"]

@@ -22,7 +22,7 @@ defmodule Ooll.GitHub.Profile do
     field :discovered_via, :string, default: "manual"
     belongs_to :claimed_by, Ooll.Accounts.User, foreign_key: :claimed_by_user_id
 
-    has_many :profile_repositories, Ooll.GitHub.ProfileRepository
+    has_many :profile_repositories, Ooll.GitHub.ProfileRepository, foreign_key: :github_profile_id
     has_many :repositories, through: [:profile_repositories, :repository]
 
     timestamps(type: :utc_datetime)
