@@ -152,10 +152,11 @@ defmodule Ooll.GitHub.Publishing do
 
       "pushed" ->
         count = int(event.payload["count"], 1)
+        suffix = if count == 1, do: "", else: "s"
 
         title =
           Policy.sanitize(
-            "#{name} pushed #{count} update#{if count == 1, do: "", else: \"s\"} to #{repo_name}",
+            "#{name} pushed #{count} update#{suffix} to #{repo_name}",
             120
           )
 

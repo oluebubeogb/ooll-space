@@ -106,7 +106,9 @@ defmodule Ooll.GitHub.Policy do
   end
 
   @doc "True when an event is too old to publish (first-sync backfill guard)."
-  def too_old?(%DateTime{} = at, hours \\ nil) do
+  def too_old?(at, hours \\ nil)
+
+  def too_old?(%DateTime{} = at, hours) do
     hours = hours || activity_lookback_hours()
     DateTime.compare(at, DateTime.add(DateTime.utc_now(:second), -hours * 3600, :second)) == :lt
   end
@@ -117,9 +119,9 @@ defmodule Ooll.GitHub.Policy do
   Strips HTML, control characters and markdown link tricks from untrusted
   GitHub text, collapses whitespace and cuts to `max` characters.
   """
-  def sanitize(nil, _max), do: ""
+  def sanitize(text, max \\ 500)
 
-  def sanitize(text, max \\ 500) when is_binary(text) do
+  def sanitize(text, max) when is_binary(text) do
     text
     |> String.replace(~r/<[^>]*>/u, " ")
     |> String.replace(~r/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u, "")
