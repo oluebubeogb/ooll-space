@@ -31,14 +31,16 @@ defmodule Ooll.Moderation do
   def get_report!(id), do: Repo.get!(Report, id)
 
   @doc "Hide (or unhide) the reported subject."
-  def hide_subject("github_profile", id, hidden? \\ true) do
+  def hide_subject(type, id, hidden? \\ true)
+
+  def hide_subject("github_profile", id, hidden?) do
     case Repo.get(Ooll.GitHub.Profile, id) do
       nil -> {:error, :not_found}
       profile -> if hidden?, do: Ooll.GitHub.Discovery.suppress(profile), else: Ooll.GitHub.Discovery.unsuppress(profile)
     end
   end
 
-  def hide_subject(type, id, hidden? \\ true) do
+  def hide_subject(type, id, hidden?) do
     schema =
       %{
         "project" => Ooll.Projects.Project,
