@@ -25,8 +25,29 @@ RUN mkdir config
 COPY config/config.exs config/${MIX_ENV}.exs config/
 RUN mix deps.compile
 
-# Tailwind/esbuild binaries
-RUN mix assets.setup
+# Tailwind/esbuild binaries.
+# Downloaded with curl (system CA store) instead of `mix assets.setup`: the
+# Erlang TLS client fails against GitHub's chain with
+# `bad_cert, max_path_length_reached`, so `tailwind.install` cannot fetch it.
+ARG TAILWIND_VERSION=4.3.3
+ARG ESBUILD_VERSION=0.25.4
+RUN set -eu; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) arch=x64 ;; \
+      arm64) arch=arm64 ;; \
+      *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p _build; \
+    curl -fsSL "https://github.com/tailwindlabs/tailwindcss/releases/download/v${TAILWIND_VERSION}/tailwindcss-linux-${arch}" \
+      -o "_build/tailwind-linux-${arch}-${TAILWIND_VERSION}"; \
+    chmod +x "_build/tailwind-linux-${arch}-${TAILWIND_VERSION}"; \
+    curl -fsSL "https://registry.npmjs.org/@esbuild/linux-${arch}/-/linux-${arch}-${ESBUILD_VERSION}.tgz" \
+      -o /tmp/esbuild.tgz; \
+    tar -xzf /tmp/esbuild.tgz -C /tmp; \
+    mv /tmp/package/bin/esbuild "_build/esbuild-linux-${arch}"; \
+    chmod +x "_build/esbuild-linux-${arch}"; \
+    rm -rf /tmp/package /tmp/esbuild.tgz
 
 COPY priv priv
 COPY lib lib
