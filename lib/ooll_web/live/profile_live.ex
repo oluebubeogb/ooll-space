@@ -3,6 +3,7 @@ defmodule OollWeb.ProfileLive do
   use OollWeb, :live_view
 
   alias Ooll.{Accounts, Inputs, Projects, Feeds}
+  alias Ooll.GitHub.Discovery
   alias OollWeb.LiveHooks
 
   @page 10
@@ -10,9 +11,21 @@ defmodule OollWeb.ProfileLive do
   @impl true
   def mount(%{"username" => username}, _session, socket) do
     viewer = LiveHooks.current_user(socket)
-    user = Accounts.get_user_by_username(username) || raise OollWeb.NotFound
-    if user.banned_at && !(viewer && viewer.is_admin), do: raise(OollWeb.NotFound)
 
+    case Accounts.get_user_by_username(username) do
+      %Ooll.Accounts.User{} = user ->
+        if user.banned_at && !(viewer && viewer.is_admin), do: raise(OollWeb.NotFound)
+        mount_user(socket, user, viewer)
+
+      nil ->
+        case Discovery.get_public_profile(username) do
+          nil -> raise OollWeb.NotFound
+          profile -> mount_github(socket, profile)
+        end
+    end
+  end
+
+  defp mount_user(socket, user, viewer) do
     if connected?(socket) && viewer && viewer.id != user.id,
       do: Feeds.bump(viewer.id, "user", user.id, :view)
 
@@ -23,6 +36,7 @@ defmodule OollWeb.ProfileLive do
      socket
      |> assign(
        user: user,
+       gh: nil,
        me?: viewer && viewer.id == user.id,
        built: built,
        contributing: contributing,
@@ -39,6 +53,28 @@ defmodule OollWeb.ProfileLive do
      )
      |> stream(:inputs, [])
      |> load()}
+  end
+
+  defp mount_github(socket, profile) do
+    {:ok,
+     socket
+     |> assign(
+       user: nil,
+       gh: profile,
+       me?: false,
+       built: [],
+       contributing: [],
+       heat: nil,
+       page_title: "#{profile.name || profile.login} (@#{profile.login})",
+       offset: 0,
+       more: false,
+       meta: %{
+         title: "#{profile.name || profile.login} on ooll.space",
+         description: profile.bio || "GitHub-discovered developer profile on ooll.space",
+         type: "profile"
+       }
+     )
+     |> stream(:inputs, [])}
   end
 
   defp load(%{assigns: %{more: false}} = socket), do: socket
@@ -75,6 +111,9 @@ defmodule OollWeb.ProfileLive do
   defp level(_), do: 4
 
   @impl true
+  def handle_event("load-more", _, %{assigns: %{gh: gh}} = socket) when is_map(gh),
+    do: {:noreply, socket}
+
   def handle_event("load-more", _, socket), do: {:noreply, load(socket)}
 
   @impl true
@@ -104,6 +143,111 @@ defmodule OollWeb.ProfileLive do
   end
 
   @impl true
+  def render(%{gh: %{} = _} = assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} nav={@nav} shell={:two}>
+      <section class="card profile-card">
+        <div class="profile-head">
+          <span class="av av-lg av-c0"><img src={@gh.avatar_url} alt="" /></span>
+          <div class="grow" style="min-width:0">
+            <h1 style="display:flex;align-items:center;font-size:16px;font-weight:600">
+              {@gh.name || @gh.login}
+            </h1>
+            <div class="t-sm muted">
+              @{@gh.login}{if @gh.location, do: " · #{@gh.location}"}
+            </div>
+            <div class="row gap6 mt6" style="flex-wrap:wrap">
+              <span :if={is_nil(@gh.claimed_by_user_id)} class="tag tag-early">
+                Unclaimed · GitHub-discovered
+              </span>
+              <span :if={@gh.claimed_by_user_id} class="tag tag-live">Claimed</span>
+            </div>
+          </div>
+        </div>
+        <p
+          :if={@gh.bio not in [nil, ""]}
+          class="post-body"
+          style="padding:0 16px 12px"
+        >
+          {@gh.bio}
+        </p>
+        <div class="row gap8" style="padding:0 16px 12px;flex-wrap:wrap">
+          <a
+            class="btn btn-soft"
+            href={@gh.html_url}
+            target="_blank"
+            rel="noopener noreferrer"
+          ><.ico name="gh" class="icon-14" /> GitHub profile</a>
+          <a
+            :if={@gh.claimed_by}
+            class="btn btn-soft"
+            href={~p"/u/#{@gh.claimed_by.username}"}
+          ><.ico name="user" class="icon-14" /> Ooll profile</a>
+        </div>
+        <div class="profile-actions">
+          <%= if is_nil(@gh.claimed_by_user_id) do %>
+            <%= if @current_scope && @current_scope.user do %>
+              <.link href={~p"/auth/github/claim/#{@gh.id}"} class="btn btn-primary btn-lg">
+                <.ico name="gh" class="icon-14" /> Claim this profile
+              </.link>
+            <% else %>
+              <.link navigate={~p"/users/log-in"} class="btn btn-primary btn-lg">
+                <.ico name="gh" class="icon-14" /> Log in to claim
+              </.link>
+            <% end %>
+          <% else %>
+            <.link navigate={~p"/users/settings"} class="btn btn-ghost btn-lg">
+              <.ico name="settings" class="icon-14" /> Manage profile
+            </.link>
+          <% end %>
+        </div>
+        <p class="t-xs muted" style="padding:0 16px 12px">
+          Claiming requires GitHub verification. This profile uses public GitHub data only. It is not verified with Ooll Space until claimed.
+        </p>
+        <div class="profile-stats">
+          <div class="stat-box">
+            <div class="n">{num(@gh.public_repos)}</div><div class="l">Public repos</div>
+          </div>
+          <div class="stat-box">
+            <div class="n">{length(@gh.repositories)}</div><div class="l">Imported repos</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" style="margin:12px 0">
+        <div class="between row">
+          <.hlabel icon="gh">Public repositories</.hlabel><span class="mono muted">{length(
+            @gh.repositories
+          )}</span>
+        </div>
+        <div class="proj-list" style="padding:0 14px;gap:10px">
+          <article
+            :for={r <- @gh.repositories}
+            class="card mini-proj"
+            style="box-shadow:none"
+          >
+            <div class="row between">
+              <h3 style="font-size:15px;font-weight:600">
+                <a
+                  class="stretch"
+                  href={r.html_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >{r.name}</a>
+              </h3><span :if={r.language} class="tag">{r.language}</span>
+            </div>
+            <p :if={r.description} class="t-sm fg2 mt4 clamp-2">{r.description}</p>
+            <div class="pstats" style="margin-top:8px">
+              ★ {num(r.stars_count)}<span :if={r.topics != []}> · {Enum.take(r.topics, 4) |> Enum.map_join(" ", &"##{&1}")}</span>
+            </div>
+          </article>
+        </div>
+        <p :if={@gh.repositories == []} class="empty">No public repositories imported yet.</p>
+      </section>
+    </Layouts.app>
+    """
+  end
+
   def render(assigns) do
     ~H"""
     <Layouts.app

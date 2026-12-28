@@ -8,16 +8,33 @@ defmodule OollWeb.AdminLive do
 
   import Ecto.Query
   alias Ooll.{Repo, Accounts, Moderation, Projects, Spaces, Orgs}
+  alias Ooll.GitHub.Discovery
   alias OollWeb.LiveHooks
 
-  @tabs ~w(reports users projects spaces orgs)
+  @tabs ~w(reports users projects spaces orgs discovery)
 
   @impl true
-  def mount(_params, _session, socket), do: {:ok, assign(socket, page_title: "Admin", q: "")}
+  def mount(_params, _session, socket) do
+    {:ok,
+     assign(socket,
+       page_title: "Admin",
+       q: "",
+       url: "",
+       preview: nil,
+       preview_error: nil,
+       gh_stats: %{total: 0, unclaimed: 0, claimed: 0, suppressed: 0}
+     )}
+  end
 
   @impl true
   def handle_params(params, _url, socket) do
-    tab = if params["tab"] in @tabs, do: params["tab"], else: "reports"
+    tab =
+      cond do
+        params["tab"] in @tabs -> params["tab"]
+        socket.assigns.live_action == :discovery -> "discovery"
+        true -> "reports"
+      end
+
     {:noreply, socket |> assign(tab: tab, q: params["q"] || "") |> load()}
   end
 
@@ -57,9 +74,16 @@ defmodule OollWeb.AdminLive do
               order_by: [desc: o.inserted_at],
               limit: 50
           )
+
+        "discovery" ->
+          Discovery.list_profiles(a.q)
       end
 
-    assign(socket, rows: rows, stats: Moderation.stats())
+    assign(socket,
+      rows: rows,
+      stats: Moderation.stats(),
+      gh_stats: Discovery.stats()
+    )
   end
 
   defp subject(%{subject_type: "project", subject_id: id}) do
@@ -94,6 +118,74 @@ defmodule OollWeb.AdminLive do
     do: %{title: "#{t} ##{id}", url: nil, hidden: false}
 
   @impl true
+  def handle_event("url", %{"url" => url}, socket) do
+    {:noreply, assign(socket, url: url)}
+  end
+
+  def handle_event("preview", params, socket) do
+    url = params["url"] || socket.assigns.url
+
+    case Discovery.preview(url) do
+      {:ok, preview} ->
+        {:noreply, assign(socket, url: url, preview: preview, preview_error: nil)}
+
+      {:error, reason} ->
+        {:noreply,
+         assign(socket, url: url, preview: nil, preview_error: preview_error(reason))}
+    end
+  end
+
+  def handle_event("import", params, socket) do
+    url = params["url"] || socket.assigns.url
+
+    case Ooll.GitHub.URL.parse(url) do
+      {:ok, _parsed} ->
+        Ooll.Workers.GitHubImport.enqueue(url)
+
+        {:noreply,
+         socket
+         |> assign(url: url, preview: nil, preview_error: nil)
+         |> put_flash(:info, "Import queued. Refresh in a moment.")}
+
+      {:error, _} ->
+        {:noreply,
+         assign(socket,
+           url: url,
+           preview: nil,
+           preview_error: "Enter a valid GitHub profile or repository URL."
+         )}
+    end
+  end
+
+  def handle_event("gh_sync", %{"id" => id}, socket) do
+    Ooll.Workers.GitHubProfileSync.enqueue(id)
+    {:noreply, socket |> put_flash(:info, "Sync queued.") |> load()}
+  end
+
+  def handle_event("gh_suppress", %{"id" => id}, socket) do
+    admin = LiveHooks.current_user(socket)
+
+    case Discovery.get_profile(id) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Profile not found.")}
+
+      profile ->
+        if profile.suppressed_at,
+          do: Discovery.unsuppress(profile),
+          else: Discovery.suppress(profile, admin)
+
+        {:noreply, socket |> put_flash(:info, "Profile updated.") |> load()}
+    end
+  end
+
+  defp preview_error(:disabled), do: "GitHub discovery is disabled."
+  defp preview_error(:not_found), do: "That GitHub account or repository was not found."
+  defp preview_error({:rate_limited, _}), do: "GitHub rate limit reached. Try again later."
+  defp preview_error(:unsupported_host), do: "Only github.com links are supported."
+  defp preview_error(reason) when reason in [:invalid_input, :invalid_url, :empty, :unsupported_url],
+    do: "Enter a valid GitHub profile or repository URL."
+  defp preview_error(_), do: "Could not load that GitHub profile. Try again."
+
   def handle_event("search", %{"q" => q}, socket) do
     {:noreply, push_patch(socket, to: ~p"/admin/#{socket.assigns.tab}?#{[q: q]}", replace: true)}
   end
@@ -216,7 +308,8 @@ defmodule OollWeb.AdminLive do
                 {"users", "users", "People"},
                 {"projects", "layers", "Projects"},
                 {"spaces", "spaces", "Spaces"},
-                {"orgs", "building", "Organisations"}
+                {"orgs", "building", "Organisations"},
+                {"discovery", "gh", "Discovery"}
               ]
             }
             patch={~p"/admin/#{t}"}
@@ -241,6 +334,65 @@ defmodule OollWeb.AdminLive do
             aria-label="Search"
           />
         </form>
+
+        <div :if={@tab == "discovery"} class="card" style="margin:12px 0;padding:14px">
+          <.hlabel icon="gh">Import GitHub profile or repository</.hlabel>
+          <form
+            id="gh-import-form"
+            phx-change="url"
+            phx-submit="import"
+            class="row gap8"
+            style="margin-top:10px;flex-wrap:wrap"
+          >
+            <input
+              type="text"
+              name="url"
+              value={@url}
+              placeholder="https://github.com/username or https://github.com/owner/repo"
+              aria-label="GitHub URL"
+              phx-debounce="200"
+              style="flex:1;min-width:240px"
+            />
+            <button
+              type="button"
+              class="btn btn-ghost"
+              phx-click="preview"
+              phx-value-url={@url}
+            >Preview</button>
+            <button type="submit" class="btn btn-primary">Import</button>
+          </form>
+          <div :if={@preview_error} class="t-sm" style="margin-top:8px">
+            {@preview_error}
+          </div>
+          <div
+            :if={@preview}
+            class="row gap8"
+            style="margin-top:12px;align-items:flex-start"
+          >
+            <span class="av av-md av-c0"><img src={@preview.user.avatar_url} alt="" /></span>
+            <div class="grow">
+              <div class="semi">
+                {@preview.user.name || @preview.user.login} <span class="muted">@{@preview.user.login}</span>
+              </div>
+              <div :if={@preview.user.bio} class="t-sm fg2">{@preview.user.bio}</div>
+              <div class="t-xs muted">
+                {@preview.user.public_repos} public repos · {length(@preview.repos)} fetched · #{@preview.user.github_user_id}
+              </div>
+              <a
+                class="t-xs"
+                href={@preview.user.html_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >{@preview.user.html_url}</a>
+            </div>
+          </div>
+          <div class="row gap8" style="margin-top:12px;flex-wrap:wrap">
+            <span class="tag">discovered {@gh_stats.total}</span>
+            <span class="tag tag-early">unclaimed {@gh_stats.unclaimed}</span>
+            <span class="tag tag-live">claimed {@gh_stats.claimed}</span>
+            <span class="tag tag-trend">suppressed {@gh_stats.suppressed}</span>
+          </div>
+        </div>
 
         <div class="card table-wrap" style="margin-top:12px">
           <table class="table admin-table">
@@ -451,6 +603,43 @@ defmodule OollWeb.AdminLive do
                         phx-click="org"
                         phx-value-id={o.id}
                       >verified</button>
+                    </td>
+                  </tr>
+                </tbody>
+              <% "discovery" -> %>
+                <thead>
+                  <tr>
+                    <th>Profile</th><th>State</th><th>Repos</th><th>Synced</th><th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr :for={p <- @rows}>
+                    <td>
+                      <.link navigate={~p"/u/#{p.login}"} class="semi">{p.name || p.login}</.link>
+                      <div class="t-xs muted mono">@{p.login}</div>
+                    </td>
+                    <td>
+                      <span :if={p.suppressed_at} class="tag tag-trend">suppressed</span>
+                      <span :if={p.claimed_by_user_id && is_nil(p.suppressed_at)} class="tag tag-live">claimed</span>
+                      <span :if={is_nil(p.claimed_by_user_id) && is_nil(p.suppressed_at)} class="tag tag-early">unclaimed</span>
+                    </td>
+                    <td class="mono">{p.public_repos}</td>
+                    <td class="mono t-xs">{p.last_synced_at && ago(p.last_synced_at)}</td>
+                    <td class="row gap6">
+                      <button
+                        type="button"
+                        class="btn btn-ghost"
+                        style="height:26px"
+                        phx-click="gh_sync"
+                        phx-value-id={p.id}
+                      >sync</button>
+                      <button
+                        type="button"
+                        class={if p.suppressed_at, do: "btn btn-ghost", else: "btn btn-danger"}
+                        style="height:26px"
+                        phx-click="gh_suppress"
+                        phx-value-id={p.id}
+                      >{if p.suppressed_at, do: "unsuppress", else: "suppress"}</button>
                     </td>
                   </tr>
                 </tbody>

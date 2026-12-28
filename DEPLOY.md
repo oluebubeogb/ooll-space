@@ -93,7 +93,9 @@ Set `RUN_MIGRATIONS=false` to skip the automatic migration on start (e.g. when r
 | `MAX_UPLOAD_MB` | no | `8` | per image |
 | `S3_*` | no | — | S3/R2/MinIO instead of the local volume |
 | `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET` | no | — | OAuth buttons appear when set. Callback: `https://ooll.space/auth/<google|github>/callback` |
-| `GITHUB_TOKEN` | no | — | higher GitHub API limits for repo stats |
+| `GITHUB_TOKEN` | no | — | higher GitHub API limits for repo stats and developer discovery |
+| `GITHUB_DISCOVERY_ENABLED` | no | `true` | set `false` to turn off GitHub developer discovery and claiming |
+| `GITHUB_DISCOVERY_BATCH_LIMIT` | no | `25` | maximum candidates per discovery run |
 | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | no | — | optional LLM genre classifier |
 | `TERMII_ENABLED`, `TERMII_API_KEY` | no | `false` | phone OTP seam (not wired into sign-up yet) |
 | `RUN_MIGRATIONS` | no | `true` | migrate on start |

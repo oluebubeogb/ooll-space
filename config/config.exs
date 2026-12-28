@@ -52,7 +52,7 @@ config :ooll, Ooll.Mailer, adapter: Swoosh.Adapters.Local
 config :ooll, Oban,
   engine: Oban.Engines.Basic,
   repo: Ooll.Repo,
-  queues: [default: 10, media: 4, genres: 2, fetch: 4, mailers: 5],
+  queues: [default: 10, media: 4, genres: 2, fetch: 4, mailers: 5, github: 2],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
     {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(30)},
@@ -78,6 +78,10 @@ config :ooll, :oauth, google: nil, github: nil
 config :ooll, :termii, enabled: false
 config :ooll, :llm, enabled: false
 config :ooll, :github_token, nil
+
+# GitHub developer discovery (manual admin import, unclaimed profiles, claiming)
+config :ooll, :github_discovery_enabled, true
+config :ooll, :github_discovery_batch_limit, 25
 
 # Configure esbuild (the version is required)
 config :esbuild,

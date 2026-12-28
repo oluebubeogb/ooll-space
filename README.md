@@ -47,6 +47,7 @@ mix credo
 | Teams ("what my team shipped") | `lib/ooll/orgs.ex` |
 | Notifications + rate-limited emails | `lib/ooll/notifications.ex`, `lib/ooll/emails.ex` |
 | Moderation, verification, admin | `lib/ooll/moderation.ex`, `lib/ooll_web/live/admin_live.ex` |
+| GitHub developer discovery, import, claiming | `lib/ooll/github/`, `lib/ooll_web/live/profile_live.ex`, `/admin/developer-discovery` |
 | Design system | `assets/css/ooll.css`, `assets/css/app.css`, `lib/ooll_web/components/` |
 
 ## Deploy

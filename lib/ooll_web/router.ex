@@ -71,10 +71,15 @@ defmodule OollWeb.Router do
         {OollWeb.LiveHooks, :default}
       ] do
       live "/admin", AdminLive, :dashboard
+      live "/admin/developer-discovery", AdminLive, :discovery
       live "/admin/:tab", AdminLive, :tab
     end
 
     post "/users/update-password", UserSessionController, :update_password
+
+    # Claiming a GitHub-discovered profile. The user must be logged in first;
+    # the controller then starts a fresh GitHub OAuth proof for that profile.
+    get "/auth/github/claim/:profile_id", OAuthController, :claim
   end
 
   ## Auth pages
