@@ -1,0 +1,356 @@
+defmodule OollWeb.AdminValuationLive do
+  @moduledoc """
+  Admin: Developer Valuation. Manage dated market benchmarks (add, approve,
+  reject) and review recent valuation snapshots. Benchmarks without a source,
+  collection date or approval status are never used by the engine.
+  """
+  use OollWeb, :live_view
+
+  import Ecto.Query
+
+  alias Ooll.DeveloperValuation
+  alias Ooll.DeveloperValuation.{Benchmark, Benchmarks, Valuation}
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok, socket |> assign(page_title: "Valuation admin") |> load()}
+  end
+
+  defp load(socket) do
+    assign(socket,
+      benchmarks: Benchmarks.list(100),
+      options: DeveloperValuation.options(),
+      statuses: Benchmark.statuses(),
+      rows: recent_valuations(),
+      total_valuations: Ooll.Repo.aggregate(Valuation, :count),
+      approved_count:
+        Ooll.Repo.aggregate(from(b in Benchmark, where: b.quality_status == "approved"), :count)
+    )
+  end
+
+  defp recent_valuations do
+    Ooll.Repo.all(
+      from v in Valuation,
+        order_by: [desc: v.generated_at, desc: v.id],
+        limit: 50,
+        preload: [:user]
+    )
+  end
+
+  @impl true
+  def handle_event("add_benchmark", %{"benchmark" => b}, socket) do
+    case Benchmarks.create(benchmark_attrs(b)) do
+      {:ok, _benchmark} ->
+        {:noreply, socket |> load() |> put_flash(:info, "Benchmark added.")}
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        {:noreply, put_flash(socket, :error, changeset_error(cs))}
+    end
+  end
+
+  def handle_event("status", %{"id" => id, "status" => status}, socket) do
+    case Benchmarks.get(id) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Benchmark not found.")}
+
+      benchmark ->
+        case Benchmarks.set_status(benchmark, status) do
+          {:ok, _} -> {:noreply, socket |> load() |> put_flash(:info, "Benchmark updated.")}
+          {:error, _} -> {:noreply, put_flash(socket, :error, "Could not update the benchmark.")}
+        end
+    end
+  end
+
+  defp benchmark_attrs(b) do
+    %{
+      "role_family" => b["role_family"],
+      "seniority" => b["seniority"],
+      "geography" => b["geography"],
+      "currency" => b["currency"] |> to_string() |> String.trim() |> String.upcase(),
+      "engagement_type" => b["engagement_type"],
+      "basis" => b["basis"],
+      "min_amount" => int_or_nil(b["min_amount"]),
+      "max_amount" => int_or_nil(b["max_amount"]),
+      "median_amount" => int_or_nil(b["median_amount"]),
+      "source_name" => b["source_name"],
+      "source_url" => b["source_url"],
+      "sample_size" => int_or_nil(b["sample_size"]),
+      "collected_at" => parse_date(b["collected_at"]),
+      "methodology" => b["methodology"],
+      "quality_status" => b["quality_status"]
+    }
+  end
+
+  defp int_or_nil(value) do
+    case Integer.parse(to_string(value || "")) do
+      {n, _} -> n
+      _ -> nil
+    end
+  end
+
+  defp parse_date(value) do
+    case Date.from_iso8601(to_string(value || "")) do
+      {:ok, date} -> DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
+      _ -> nil
+    end
+  end
+
+  defp changeset_error(%Ecto.Changeset{errors: errors}) do
+    errors
+    |> Enum.map(fn {field, {msg, _opts}} -> "#{field} #{msg}" end)
+    |> Enum.join("; ")
+  end
+
+  defp status_tag("approved"), do: "tag tag-live"
+  defp status_tag("pending"), do: "tag tag-feat"
+  defp status_tag(_), do: "tag tag-trend"
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} nav={@nav} active="admin" shell={:page}>
+      <div class="disc-wrap">
+        <div class="row between" style="flex-wrap:wrap;gap:10px">
+          <div>
+            <.link navigate={~p"/admin"} class="t-xs muted row gap6" style="align-items:center">
+              <.ico name="back" class="icon-12" /> Admin
+            </.link>
+            <.hlabel icon="chart" tag="h1" class="disc-title">Developer valuation</.hlabel>
+            <p class="t-sm muted" style="margin-top:2px">
+              Dated market benchmarks and recent valuation snapshots. The range is withheld until an approved benchmark exists for the cohort.
+            </p>
+          </div>
+          <div class="row gap6" style="flex-wrap:wrap;align-items:center">
+            <span class="tag">snapshots {num(@total_valuations)}</span>
+            <span class="tag tag-live">approved benchmarks {num(@approved_count)}</span>
+          </div>
+        </div>
+
+        <section class="card disc-panel" style="margin-top:14px">
+          <div class="rail-head">
+            <.hlabel icon="plus">Add a market benchmark</.hlabel>
+            <span class="tag">dated, sourced, approved</span>
+          </div>
+          <form id="benchmark-form" phx-submit="add_benchmark" class="val-form">
+            <div class="val-grid">
+              <div class="field">
+                <label for="b-role">Role family</label>
+                <select id="b-role" name="benchmark[role_family]">
+                  <option :for={{label, value} <- @options["roles"]} value={value}>
+                    {label}
+                  </option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-seniority">Seniority</label>
+                <select id="b-seniority" name="benchmark[seniority]">
+                  <option :for={{label, value} <- @options["seniorities"]} value={value}>
+                    {label}
+                  </option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-region">Geography</label>
+                <select id="b-region" name="benchmark[geography]">
+                  <option :for={{label, value} <- @options["regions"]} value={value}>
+                    {label}
+                  </option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-currency">Currency</label>
+                <select id="b-currency" name="benchmark[currency]">
+                  <option :for={{label, value} <- @options["currencies"]} value={value}>
+                    {label}
+                  </option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-engagement">Engagement type</label>
+                <select id="b-engagement" name="benchmark[engagement_type]">
+                  <option :for={{label, value} <- @options["engagements"]} value={value}>
+                    {label}
+                  </option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-basis">Basis</label>
+                <select id="b-basis" name="benchmark[basis]">
+                  <option :for={{label, value} <- @options["bases"]} value={value}>
+                    {label}
+                  </option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-min">Minimum (monthly)</label>
+                <input id="b-min" type="number" min="0" name="benchmark[min_amount]" placeholder="e.g. 400000" />
+              </div>
+              <div class="field">
+                <label for="b-max">Maximum (monthly)</label>
+                <input id="b-max" type="number" min="0" name="benchmark[max_amount]" placeholder="e.g. 900000" />
+              </div>
+              <div class="field">
+                <label for="b-median">Median (monthly)</label>
+                <input id="b-median" type="number" min="0" name="benchmark[median_amount]" placeholder="optional" />
+              </div>
+              <div class="field">
+                <label for="b-sample">Sample size</label>
+                <input id="b-sample" type="number" min="0" name="benchmark[sample_size]" placeholder="e.g. 120" />
+              </div>
+              <div class="field">
+                <label for="b-date">Collected on</label>
+                <input id="b-date" type="date" name="benchmark[collected_at]" />
+              </div>
+              <div class="field">
+                <label for="b-status">Quality status</label>
+                <select id="b-status" name="benchmark[quality_status]">
+                  <option value="pending">Pending review</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="b-source">Source name</label>
+                <input
+                  id="b-source"
+                  type="text"
+                  name="benchmark[source_name]"
+                  placeholder="Survey or dataset name"
+                />
+              </div>
+              <div class="field">
+                <label for="b-url">Source URL</label>
+                <input
+                  id="b-url"
+                  type="url"
+                  name="benchmark[source_url]"
+                  placeholder="https://…"
+                />
+              </div>
+            </div>
+            <div class="field">
+              <label for="b-method">Methodology</label>
+              <textarea
+                id="b-method"
+                name="benchmark[methodology]"
+                rows="2"
+                placeholder="How the sample was collected, the period and the caveats"
+              ></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary" phx-disable-with="Saving…">
+              <.ico name="plus" class="icon-14" /> Add benchmark
+            </button>
+            <p class="t-xs muted" style="margin-top:8px">
+              Benchmarks older than 18 months are stale and are never used. A benchmark without a collection date or source fails validation.
+            </p>
+          </form>
+        </section>
+
+        <section class="card disc-panel" style="margin-top:12px">
+          <div class="rail-head">
+            <.hlabel icon="table">Market benchmarks</.hlabel>
+            <span class="mono t-xs muted">{length(@benchmarks)}</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table disc-table">
+              <thead>
+                <tr>
+                  <th>Cohort</th><th>Range (monthly)</th><th>Source</th><th>Collected</th><th>Sample</th><th>Status</th><th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={b <- @benchmarks}>
+                  <td class="t-xs">
+                    <span class="semi">{DeveloperValuation.label("roles", b.role_family)} · {DeveloperValuation.label("seniorities", b.seniority)}</span>
+                    <div class="muted">
+                      {DeveloperValuation.label("regions", b.geography)} · {b.currency} · {b.basis} · {b.engagement_type}
+                    </div>
+                  </td>
+                  <td class="mono t-xs">
+                    {if b.min_amount && b.max_amount, do: "#{num(b.min_amount)}–#{num(b.max_amount)}", else: "—"}
+                    <div :if={b.median_amount} class="muted">median {num(b.median_amount)}</div>
+                  </td>
+                  <td class="t-xs">
+                    <span>{b.source_name}</span>
+                    <div :if={b.source_url not in [nil, ""]}>
+                      <a href={b.source_url} target="_blank" rel="noopener noreferrer">source ↗</a>
+                    </div>
+                    <div :if={b.methodology not in [nil, ""]} class="muted clamp-2">{b.methodology}</div>
+                  </td>
+                  <td class="mono t-xs">
+                    {Calendar.strftime(b.collected_at, "%d %b %Y")}
+                    <div :if={!Benchmarks.fresh?(b)} class="tag tag-trend">stale</div>
+                  </td>
+                  <td class="mono t-xs">{b.sample_size || "—"}</td>
+                  <td><span class={status_tag(b.quality_status)}>{b.quality_status}</span></td>
+                  <td class="row gap6">
+                    <button
+                      type="button"
+                      class="btn btn-soft"
+                      style="height:26px"
+                      phx-click="status"
+                      phx-value-id={b.id}
+                      phx-value-status="approved"
+                    >approve</button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost"
+                      style="height:26px"
+                      phx-click="status"
+                      phx-value-id={b.id}
+                      phx-value-status="rejected"
+                    >reject</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p :if={@benchmarks == []} class="empty">
+              No benchmarks yet. Add a sourced, dated benchmark so the engine can show a range.
+            </p>
+          </div>
+        </section>
+
+        <section class="card disc-panel" style="margin-top:12px">
+          <div class="rail-head">
+            <.hlabel icon="history">Recent valuations</.hlabel>
+            <span class="mono t-xs muted">{length(@rows)} shown</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table disc-table">
+              <thead>
+                <tr>
+                  <th>Developer</th><th>Scenario</th><th>Index</th><th>Confidence</th><th>Range</th><th>Method</th><th>State</th><th>When</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={v <- @rows}>
+                  <td class="semi t-sm">
+                    {if v.user, do: "@" <> v.user.username, else: "deleted user"}
+                  </td>
+                  <td class="t-xs">
+                    {DeveloperValuation.label("roles", v.selected_role)} · {DeveloperValuation.label("seniorities", v.seniority)} · {DeveloperValuation.label("regions", v.region)} · {v.currency} · {v.engagement_type}
+                  </td>
+                  <td class="mono">{v.evidence_index || "—"}</td>
+                  <td style="text-transform:capitalize">{v.confidence}</td>
+                  <td class="mono t-xs">
+                    {if v.compensation_min && v.compensation_max, do: "#{num(v.compensation_min)}–#{num(v.compensation_max)}", else: "withheld"}
+                  </td>
+                  <td class="mono t-xs">v{v.methodology_version}</td>
+                  <td class="t-xs">
+                    <span :if={v.status == "not_enough_data"} class="tag tag-early">not enough data</span>
+                    <span :if={v.status == "ready"} class="tag tag-live">ready</span>
+                    <span :if={v.visibility == "public_summary" && is_nil(v.hidden_at)} class="tag tag-feat">public summary</span>
+                    <span :if={v.hidden_at} class="tag tag-trend">hidden</span>
+                  </td>
+                  <td class="mono t-xs">{ago(v.generated_at)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p :if={@rows == []} class="empty">No valuations yet.</p>
+          </div>
+        </section>
+      </div>
+    </Layouts.app>
+    """
+  end
+end

@@ -49,6 +49,7 @@ defmodule OollWeb.Router do
       on_mount: [{OollWeb.UserAuth, :require_authenticated}, {OollWeb.LiveHooks, :default}] do
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
+      live "/developer-valuation", ValuationLive, :index
 
       live "/new", InputLive.New, :new
       live "/projects/new", ProjectLive.Form, :new
@@ -72,10 +73,12 @@ defmodule OollWeb.Router do
       ] do
       live "/admin", AdminLive, :dashboard
       live "/admin/developer-discovery", DiscoveryLive, :index
+      live "/admin/valuation", AdminValuationLive, :index
       live "/admin/:tab", AdminLive, :tab
     end
 
     post "/users/update-password", UserSessionController, :update_password
+    get "/developer-valuation/export", DeveloperValuationController, :export
 
     # Claiming a GitHub-discovered profile. The user must be logged in first;
     # the controller then starts a fresh GitHub OAuth proof for that profile.
@@ -121,6 +124,7 @@ defmodule OollWeb.Router do
       live "/u/:username", ProfileLive, :show
       live "/terms", LegalLive, :terms
       live "/privacy", LegalLive, :privacy
+      live "/valuation/share/:token", ValuationShareLive, :show
 
       # Inputs live at the root: ooll.space/98ueh2xw (8 chars, letters + digits).
       # Keep this last so app paths above always win.

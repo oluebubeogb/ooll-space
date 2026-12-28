@@ -21,6 +21,7 @@ defmodule Ooll.Accounts.User do
     field :avatar_key, :string
     field :avatar_color, :string
     field :verified, :boolean, default: false
+    field :premium_until, :utc_datetime
     field :kind, :string, default: "person"
     field :is_admin, :boolean, default: false
     field :is_investor, :boolean, default: false
@@ -136,7 +137,7 @@ defmodule Ooll.Accounts.User do
   def avatar_changeset(user, key), do: change(user, avatar_key: key)
 
   def admin_changeset(user, attrs) do
-    cast(user, attrs, [:verified, :is_admin, :is_investor, :banned_at, :kind])
+    cast(user, attrs, [:verified, :premium_until, :is_admin, :is_investor, :banned_at, :kind])
   end
 
   defp normalize_list(changeset, field) do

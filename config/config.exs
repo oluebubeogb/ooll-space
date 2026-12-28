@@ -64,7 +64,8 @@ config :ooll, Oban,
        {"15 5 * * *", Ooll.Workers.GitHubDiscoveryCron},
        {"0 3 * * *", Ooll.Workers.GitHubProfileRefresh},
        {"0 */12 * * *", Ooll.Workers.GitHubActivityRefresh},
-       {"40 4 * * *", Ooll.Workers.GitHubClaimCleanup}
+       {"40 4 * * *", Ooll.Workers.GitHubClaimCleanup},
+       {"30 3 * * *", Ooll.Workers.ValuationRefresh}
      ]}
   ]
 
@@ -88,6 +89,9 @@ config :ooll, :github_discovery_enabled, true
 config :ooll, :github_activity_sync_enabled, true
 config :ooll, :github_auto_publish_enabled, true
 config :ooll, :github_discovery_batch_limit, 25
+
+# Developer valuation (Profile -> Developer Valuation). Premium reads users.premium_until.
+config :ooll, :developer_valuation_enabled, true
 
 # Configure esbuild (the version is required)
 config :esbuild,

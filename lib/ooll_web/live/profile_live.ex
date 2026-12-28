@@ -38,6 +38,8 @@ defmodule OollWeb.ProfileLive do
        user: user,
        gh: nil,
        me?: viewer && viewer.id == user.id,
+       gh_owned: Discovery.claimed_profile_for_user(user.id),
+       public_summary: Ooll.DeveloperValuation.public_summary(user.id),
        built: built,
        contributing: contributing,
        heat: heat_cells(Inputs.heatmap(user.id, 26)),
@@ -355,6 +357,11 @@ defmodule OollWeb.ProfileLive do
               name="edit"
               class="icon-14"
             /> Edit profile</.link>
+            <.link
+              :if={@gh_owned}
+              navigate={~p"/developer-valuation"}
+              class="btn btn-soft btn-lg"
+            ><.ico name="chart" class="icon-14" /> Developer valuation</.link>
             <.link navigate={~p"/projects/new"} class="btn btn-primary btn-lg"><.ico
               name="plus"
               class="icon-14"
@@ -382,6 +389,50 @@ defmodule OollWeb.ProfileLive do
             <div class="n">{length(@built) + length(@contributing)}</div><div class="l">Projects</div>
           </div>
         </div>
+      </section>
+
+      <section :if={@public_summary} class="card val-public-card" style="margin:12px 0">
+        <div class="rail-head">
+          <.hlabel icon="chart">Developer market estimate</.hlabel>
+          <span class="tag">owner enabled</span>
+        </div>
+        <div class="val-public-grid">
+          <div class="val-public-stat">
+            <div class="n">{@public_summary["evidence_index"] || "—"}<span class="t-sm muted">/100</span></div>
+            <div class="l">Evidence index</div>
+          </div>
+          <div class="val-public-stat">
+            <div class="n" style="text-transform:capitalize">{@public_summary["confidence"]}</div>
+            <div class="l">Confidence</div>
+          </div>
+          <div class="val-public-stat">
+            <div class="n" style="font-size:14px">
+              {Ooll.DeveloperValuation.label("roles", @public_summary["selected"]["role"])}
+            </div>
+            <div class="l">
+              {Ooll.DeveloperValuation.label("seniorities", @public_summary["selected"]["seniority"])} ·
+              {Ooll.DeveloperValuation.label("regions", @public_summary["selected"]["region"])}
+            </div>
+          </div>
+        </div>
+        <%= if @public_summary["compensation"]["available"] do %>
+          <div class="val-band">
+            <b>{num(@public_summary["compensation"]["min"])}–{num(@public_summary["compensation"]["max"])} {@public_summary["compensation"]["currency"]}</b>
+            <span class="t-xs muted">
+              {String.capitalize(@public_summary["selected"]["basis"])} ·
+              {@public_summary["selected"]["engagement_type"]} · benchmark dated
+              {Calendar.strftime(@public_summary["benchmark_as_of"], "%d %b %Y")}
+            </span>
+          </div>
+        <% else %>
+          <p class="t-sm muted" style="margin-top:8px">
+            Compensation range withheld: no approved, dated benchmark for this cohort.
+          </p>
+        <% end %>
+        <p class="t-xs muted" style="margin-top:8px">
+          A scenario selected by the owner, estimated from public evidence and dated benchmarks. It is not a salary offer or a verified skill measure. Updated
+          {Calendar.strftime(@public_summary["generated_at"], "%d %b %Y")}.
+        </p>
       </section>
 
       <section class="card heatmap-wrap" style="margin:12px 0">

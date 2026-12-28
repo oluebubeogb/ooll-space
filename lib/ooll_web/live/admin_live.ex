@@ -226,6 +226,18 @@ defmodule OollWeb.AdminLive do
     attrs =
       case action do
         "verify" -> %{verified: !user.verified}
+
+        "premium" ->
+          %{
+            premium_until:
+              if(
+                user.premium_until &&
+                  DateTime.compare(user.premium_until, DateTime.utc_now(:second)) == :gt,
+                do: nil,
+                else: DateTime.add(DateTime.utc_now(:second), 30 * 86_400, :second)
+              )
+          }
+
         "investor" -> %{is_investor: !user.is_investor}
         "admin" -> %{is_admin: !user.is_admin}
         "org" -> %{kind: if(user.kind == "org", do: "person", else: "org")}
@@ -332,6 +344,9 @@ defmodule OollWeb.AdminLive do
           </.link>
           <.link navigate={~p"/admin/developer-discovery"} class="tab tab-gh">
             <.ico name="gh" class="icon-14" /> Developer discovery
+          </.link>
+          <.link navigate={~p"/admin/valuation"} class="tab">
+            <.ico name="chart" class="icon-14" /> Valuation
           </.link>
         </div>
         <form
@@ -479,6 +494,14 @@ defmodule OollWeb.AdminLive do
                         phx-value-id={u.id}
                         phx-value-do="verify"
                       >verified</button>
+                      <button
+                        type="button"
+                        class={on(u.premium_until != nil && DateTime.compare(u.premium_until, DateTime.utc_now(:second)) == :gt)}
+                        style="height:26px"
+                        phx-click="user"
+                        phx-value-id={u.id}
+                        phx-value-do="premium"
+                      >premium</button>
                       <button
                         type="button"
                         class={on(u.kind == "org")}

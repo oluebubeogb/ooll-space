@@ -134,6 +134,8 @@ defmodule OollWeb.Layouts do
                 <hr />
                 <.link navigate={~p"/u/#{@user.username}"}><.ico name="user" class="icon-14" />
                 Profile</.link>
+                <.link navigate={~p"/developer-valuation"}><.ico name="chart" class="icon-14" />
+                Valuation</.link>
                 <.link navigate={~p"/projects/new"}><.ico name="package" class="icon-14" />
                 New project</.link>
                 <.link navigate={~p"/teams"}><.ico name="briefcase" class="icon-14" /> Teams</.link>
