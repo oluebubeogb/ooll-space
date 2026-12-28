@@ -80,6 +80,10 @@ defmodule OollWeb.UserLive.Registration do
           <p class="t-sm mt12">Sign-ups are invite-only right now.</p>
         <% end %>
       </section>
+      <p class="t-xs muted" style="margin-top:14px;text-align:center">
+        By joining, you agree to the <.link href={~p"/terms"} class="link">Terms of Service</.link>
+        and the <.link href={~p"/privacy"} class="link">Privacy Policy</.link>.
+      </p>
     </Layouts.app>
     """
   end

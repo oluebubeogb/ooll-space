@@ -214,6 +214,9 @@ defmodule OollWeb.Layouts do
         label="Admin"
         active={@active == "admin"}
       />
+      <div class="nav-section">Legal</div>
+      <.nav_link to={~p"/terms"} icon="note" label="Terms" active={@active == "terms"} />
+      <.nav_link to={~p"/privacy"} icon="shield" label="Privacy" active={@active == "privacy"} />
     </nav>
     """
   end

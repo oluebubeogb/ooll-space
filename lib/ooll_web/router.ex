@@ -119,6 +119,8 @@ defmodule OollWeb.Router do
       live "/s/:slug/:channel", SpaceLive.Show, :show
       live "/p/:slug", ProjectLive.Show, :show
       live "/u/:username", ProfileLive, :show
+      live "/terms", LegalLive, :terms
+      live "/privacy", LegalLive, :privacy
 
       # Inputs live at the root: ooll.space/98ueh2xw (8 chars, letters + digits).
       # Keep this last so app paths above always win.
