@@ -801,7 +801,7 @@ defmodule Ooll.GitHub.Discovery do
     end
   end
 
-  defp upsert_profile(user, repos, via \\ "manual") do
+  defp upsert_profile(user, repos, via) do
     attrs = normalize_profile(user)
     now = DateTime.utc_now(:second)
 

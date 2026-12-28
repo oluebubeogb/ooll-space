@@ -478,7 +478,7 @@ defmodule Ooll.GitHub.Activity do
     Repo.update_all(
       from(a in Ooll.GitHub.Activity,
         where:
-          a.publish_status == "published" and a.inserted_at < ^cutoff and a.payload != %{}
+          a.publish_status == "published" and a.inserted_at < ^cutoff and a.payload != ^%{}
       ),
       set: [payload: %{}]
     )
