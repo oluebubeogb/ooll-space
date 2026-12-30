@@ -593,10 +593,7 @@ defmodule Ooll.Projects do
             on: u.id == p.owner_id,
             where:
               fragment(
-                "EXISTS (SELECT 1 FROM unnest(?::text[]) AS t WHERE concat_ws(' ', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, array_to_string(?, ' '), array_to_string(?, ' '), " <>
-                  "coalesce((SELECT string_agg(g.name || ' ' || g.slug, ' ') FROM project_genres pg JOIN genres g ON g.id = pg.genre_id WHERE pg.project_id = ?), ''), " <>
-                  "coalesce((SELECT string_agg(r.title || ' ' || coalesce(r.detail, ''), ' ') FROM project_roles r WHERE r.project_id = ?), ''), " <>
-                  "coalesce((SELECT string_agg(i.title || ' ' || coalesce(i.body, ''), ' ') FROM inputs i WHERE i.project_id = ? AND i.hidden_at IS NULL), '')) ILIKE '%' || t || '%')",
+                "EXISTS (SELECT 1 FROM unnest(?::text[]) AS t WHERE concat_ws(' ', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, array_to_string(?, ' '), array_to_string(?, ' '), coalesce((SELECT string_agg(g.name || ' ' || g.slug, ' ') FROM project_genres pg JOIN genres g ON g.id = pg.genre_id WHERE pg.project_id = ?), ''), coalesce((SELECT string_agg(r.title || ' ' || coalesce(r.detail, ''), ' ') FROM project_roles r WHERE r.project_id = ?), ''), coalesce((SELECT string_agg(i.title || ' ' || coalesce(i.body, ''), ' ') FROM inputs i WHERE i.project_id = ? AND i.hidden_at IS NULL), '')) ILIKE '%' || t || '%')",
                 ^tokens,
                 p.title,
                 p.pitch,
@@ -622,10 +619,7 @@ defmodule Ooll.Projects do
             select:
               {p.id,
                fragment(
-                 "concat_ws(' ', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, array_to_string(?, ' '), array_to_string(?, ' '), " <>
-                   "coalesce((SELECT string_agg(g.name || ' ' || g.slug, ' ') FROM project_genres pg JOIN genres g ON g.id = pg.genre_id WHERE pg.project_id = ?), ''), " <>
-                   "coalesce((SELECT string_agg(r.title || ' ' || coalesce(r.detail, ''), ' ') FROM project_roles r WHERE r.project_id = ?), ''), " <>
-                   "coalesce((SELECT string_agg(i.title || ' ' || coalesce(i.body, ''), ' ') FROM inputs i WHERE i.project_id = ? AND i.hidden_at IS NULL), ''))",
+                 "concat_ws(' ', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, array_to_string(?, ' '), array_to_string(?, ' '), coalesce((SELECT string_agg(g.name || ' ' || g.slug, ' ') FROM project_genres pg JOIN genres g ON g.id = pg.genre_id WHERE pg.project_id = ?), ''), coalesce((SELECT string_agg(r.title || ' ' || coalesce(r.detail, ''), ' ') FROM project_roles r WHERE r.project_id = ?), ''), coalesce((SELECT string_agg(i.title || ' ' || coalesce(i.body, ''), ' ') FROM inputs i WHERE i.project_id = ? AND i.hidden_at IS NULL), ''))",
                  p.title,
                  p.pitch,
                  p.description,
