@@ -93,6 +93,7 @@ defmodule OollWeb.ValuationLive do
       valuation: valuation,
       plan: plan,
       premium: plan == :premium,
+      paywall: Entitlements.paywall_enabled?(),
       report: report,
       report_row: report_row,
       repos: repos,
@@ -370,7 +371,11 @@ defmodule OollWeb.ValuationLive do
           </div>
           <div class="row gap6" style="flex-wrap:wrap;align-items:center">
             <span class={["tag", @premium && "tag-live"]}>
-              {if @premium, do: "Premium", else: "Free"}
+              {cond do
+                not @paywall -> "Full access"
+                @premium -> "Premium"
+                true -> "Free"
+              end}
             </span>
             <a
               :if={@premium && @valuation}

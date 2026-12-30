@@ -198,7 +198,10 @@ defmodule OollWeb.PublicValuationLive do
               Valuation by @{@owner.username}
             </span>
             <span :if={@mode == :temporary} class="tag tag-early">Temporary estimate</span>
-            <span :if={@mode == :stored} class={["tag", @premium && "tag-live"]}>
+            <span
+              :if={@mode == :stored and Entitlements.paywall_enabled?()}
+              class={["tag", @premium && "tag-live"]}
+            >
               {if @premium, do: "Premium", else: "Free"}
             </span>
           </div>

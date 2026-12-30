@@ -497,7 +497,30 @@ defmodule Ooll.DeveloperValuationTest do
   # ---------------------------------------------------------------- entitlements
 
   describe "entitlements" do
+    test "all users get the full report while the admin split is off" do
+      user = user_fixture()
+      claim!(user)
+      benchmark!()
+      refute Entitlements.paywall_enabled?()
+      assert {:ok, v} = DeveloperValuation.generate(user, params())
+      assert Entitlements.plan(user) == :premium
+
+      assert {:ok, report} = DeveloperValuation.report_for(user, v)
+      assert report.report_kind == "premium"
+      assert report.structured_report["tier"] == "premium"
+
+      assert {:ok, _} = Entitlements.set_paywall(true)
+      assert Entitlements.plan(user) == :free
+      assert {:ok, summary} = DeveloperValuation.report_for(user, v)
+      assert summary.report_kind == "summary"
+      assert summary.structured_report["tier"] == "free"
+
+      assert {:ok, _} = Entitlements.set_paywall(false)
+      assert Entitlements.plan(user) == :premium
+    end
+
     test "free users get only the summary report and premium features are refused on the server" do
+      Entitlements.set_paywall(true)
       user = user_fixture()
       claim!(user)
       benchmark!()
@@ -536,6 +559,7 @@ defmodule Ooll.DeveloperValuationTest do
     end
 
     test "premium expiry removes the detailed report and stops share links" do
+      Entitlements.set_paywall(true)
       user = premium_user!()
       claim!(user)
       benchmark!()
@@ -583,6 +607,7 @@ defmodule Ooll.DeveloperValuationTest do
 
   describe "refresh and owner controls" do
     test "free refresh is limited to once a day on the server" do
+      Entitlements.set_paywall(true)
       user = user_fixture()
       claim!(user)
       assert {:ok, v} = DeveloperValuation.generate(user, params())

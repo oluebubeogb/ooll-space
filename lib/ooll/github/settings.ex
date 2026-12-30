@@ -20,7 +20,8 @@ defmodule Ooll.GitHub.Settings do
     "allowed_event_types" => ["release", "new_repository", "pushed"],
     "posts_per_profile_per_day" => 3,
     "global_posts_per_day" => 50,
-    "retention_days" => 90
+    "retention_days" => 90,
+    "valuation_paywall_enabled" => false
   }
 
   def defaults, do: @defaults

@@ -9,7 +9,7 @@ defmodule OollWeb.AdminValuationLive do
   import Ecto.Query
 
   alias Ooll.DeveloperValuation
-  alias Ooll.DeveloperValuation.{Benchmark, Benchmarks, Valuation}
+  alias Ooll.DeveloperValuation.{Benchmark, Benchmarks, Entitlements, Valuation}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -22,6 +22,7 @@ defmodule OollWeb.AdminValuationLive do
       options: DeveloperValuation.options(),
       statuses: Benchmark.statuses(),
       rows: recent_valuations(),
+      paywall_enabled: Entitlements.paywall_enabled?(),
       total_valuations: Ooll.Repo.aggregate(Valuation, :count),
       approved_count:
         Ooll.Repo.aggregate(from(b in Benchmark, where: b.quality_status == "approved"), :count)
@@ -58,6 +59,23 @@ defmodule OollWeb.AdminValuationLive do
           {:ok, _} -> {:noreply, socket |> load() |> put_flash(:info, "Benchmark updated.")}
           {:error, _} -> {:noreply, put_flash(socket, :error, "Could not update the benchmark.")}
         end
+    end
+  end
+
+  def handle_event("toggle_paywall", _params, socket) do
+    enabled = not Entitlements.paywall_enabled?()
+
+    case Entitlements.set_paywall(enabled) do
+      {:ok, _} ->
+        message =
+          if enabled,
+            do: "Free/Premium split is on. Free users see the summary only until you grant Premium.",
+            else: "Free/Premium split is off. All users now see the full report."
+
+        {:noreply, socket |> load() |> put_flash(:info, message)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Could not change the access mode.")}
     end
   end
 
@@ -125,6 +143,34 @@ defmodule OollWeb.AdminValuationLive do
             <span class="tag tag-live">approved benchmarks {num(@approved_count)}</span>
           </div>
         </div>
+
+        <section class="card disc-panel" style="margin-top:14px">
+          <div class="rail-head">
+            <.hlabel icon="lock">Access mode</.hlabel>
+            <span class={["tag", !@paywall_enabled && "tag-live"]}>
+              {if @paywall_enabled, do: "Free / Premium split on", else: "Everyone gets full access"}
+            </span>
+          </div>
+          <p class="t-sm fg2" style="margin-top:6px">
+            {if @paywall_enabled,
+              do: "The split is on. Users see the full report only while their Premium period is active. Turn it off to show everything to every user again.",
+              else: "Every user currently sees the full report, comparisons, history and sharing. Turn the split on to limit free users to the summary until you grant them Premium."}
+          </p>
+          <div class="row gap6" style="margin-top:10px;flex-wrap:wrap;align-items:center">
+            <button
+              type="button"
+              class="btn btn-soft"
+              phx-click="toggle_paywall"
+              phx-disable-with="Saving…"
+            >
+              <.ico name="lock" class="icon-14" />
+              {if @paywall_enabled, do: "Turn off split (everyone Premium)", else: "Turn on Free / Premium split"}
+            </button>
+            <span class="t-xs muted">
+              Grant or extend one user's Premium from Admin → Users.
+            </span>
+          </div>
+        </section>
 
         <section class="card disc-panel" style="margin-top:14px">
           <div class="rail-head">
