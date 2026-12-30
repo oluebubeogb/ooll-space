@@ -460,7 +460,8 @@ defmodule Ooll.DeveloperValuation.Intel do
       insufficient(key, "low")
     else
       # Absolute targets: more repositories never lower a score. A single small
-      # repository cannot reach a high score on its own.
+      # repository cannot reach a high score on its own because the final score
+      # is scaled by repository volume.
       path_repos = length(Enum.uniq_by(acc.paths, fn {repo, _path} -> repo end))
       path_pair = if acc.checked > 0, do: {0.3, ratio(path_repos, 2)}, else: nil
 
@@ -472,8 +473,19 @@ defmodule Ooll.DeveloperValuation.Intel do
           path_pair
         ] ++ extra_pairs) || 0
 
-      bonus = min(Enum.count([acc.lang, acc.topic, acc.keyword, acc.path], fn list -> list != [] end) * 5, 15)
-      score = min(100, base + bonus)
+      # The bonus needs signals from at least two repositories. One repository
+      # does not get the full bonus.
+      bonus =
+        if length(originals) >= 2 do
+          min(Enum.count([acc.lang, acc.topic, acc.keyword, acc.path], fn list -> list != [] end) * 5, 15)
+        else
+          0
+        end
+
+      # Volume factor: one repository scores at most one third, two at most two
+      # thirds, three or more keep the full score.
+      volume = ratio(length(originals), 3)
+      score = round(min(100, (base + bonus) * volume))
 
       evidence =
         [
@@ -641,7 +653,7 @@ defmodule Ooll.DeveloperValuation.Intel do
     ownership_band =
       cond do
         ownership["original_work_percent"] >= 70 and ownership["original_count"] >= 2 -> 2
-        ownership["original_work_percent"] >= 50 -> 1
+        ownership["original_work_percent"] >= 50 and ownership["original_count"] >= 2 -> 1
         true -> 0
       end
 
@@ -656,7 +668,7 @@ defmodule Ooll.DeveloperValuation.Intel do
 
     consistency_band =
       cond do
-        months >= 8 -> 2
+        months >= 8 and length(originals) >= 2 -> 2
         months >= 4 -> 1
         true -> 0
       end
@@ -666,14 +678,38 @@ defmodule Ooll.DeveloperValuation.Intel do
 
     points = score_band + ownership_band + scale_band + consistency_band + contribution_band
 
-    {classification, key} =
+    point_tier =
       cond do
-        points >= 9 -> {"Lead / Principal", "lead"}
-        points >= 7 -> {"Senior", "senior"}
-        points >= 5 -> {"Strong Mid", "mid"}
-        points >= 3 -> {"Mid", "mid"}
-        true -> {"Junior", "junior"}
+        points >= 9 -> 4
+        points >= 7 -> 3
+        points >= 5 -> 2
+        points >= 3 -> 1
+        true -> 0
       end
+
+    # Volume gate: the classification cannot go above what the portfolio size
+    # supports. One repository ranks at most Junior. Two rank at most Mid.
+    # Strong Mid needs 4, Senior needs 6 and Lead needs 8 repos plus PRs.
+    max_tier =
+      cond do
+        scale >= 8 -> 4
+        scale >= 6 -> 3
+        scale >= 4 -> 2
+        scale >= 2 -> 1
+        true -> 0
+      end
+
+    {classification, key} =
+      Enum.at(
+        [
+          {"Junior", "junior"},
+          {"Mid", "mid"},
+          {"Strong Mid", "mid"},
+          {"Senior", "senior"},
+          {"Lead / Principal", "lead"}
+        ],
+        min(point_tier, max_tier)
+      )
 
     justification =
       "#{classification}: overall technical score #{score}/100, #{ownership["original_count"]} original repositor#{if ownership["original_count"] == 1, do: "y", else: "ies"}, original work share #{ownership["original_work_percent"]}%, #{ownership["merged_pr_count"]} merged pull request(s) and activity in #{months} month(s) in the last year."
@@ -710,7 +746,7 @@ defmodule Ooll.DeveloperValuation.Intel do
       |> Enum.map(fn c -> "#{c["label"]}: #{c["score"]}/100 (#{c["confidence"]} confidence)." end)
 
     ownership_line =
-      if ownership["original_work_percent"] >= 70 and ownership["original_count"] >= 1 do
+      if ownership["original_work_percent"] >= 70 and ownership["original_count"] >= 2 do
         "Strong original ownership: #{ownership["original_work_percent"]}% original work share across #{ownership["original_count"]} original repositor#{if ownership["original_count"] == 1, do: "y", else: "ies"}."
       end
 
