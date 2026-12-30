@@ -303,10 +303,18 @@ defmodule Ooll.DeveloperValuation.Intel do
     fork_delta_count = Enum.count(fork_rows, fn r -> r["type"] == "fork_delta" end)
     total_slots = length(original_rows) + length(forks)
 
+    # Forks with no verified own changes do not count against the developer.
+    # Only original work and verified fork changes form the ownership share.
+    delta_rows = Enum.filter(fork_rows, fn r -> r["type"] == "fork_delta" end)
+    own_slots = length(original_rows) + length(delta_rows)
+
     own_ratio =
-      if total_slots > 0 do
-        credit = Enum.sum(Enum.map(original_rows, fn r -> r["credit"] end))
-        Float.round(min(credit / total_slots, 1.0) * 1.0, 2)
+      if own_slots > 0 do
+        credit =
+          Enum.sum(Enum.map(original_rows, fn r -> r["credit"] end)) +
+            Enum.sum(Enum.map(delta_rows, fn r -> r["credit"] end))
+
+        Float.round(min(credit / own_slots, 1.0) * 1.0, 2)
       else
         0.0
       end
@@ -374,9 +382,10 @@ defmodule Ooll.DeveloperValuation.Intel do
     else
       base =
         combine([
-          {0.5, ratio(code_originals, 4)},
-          {0.2, if(checked > 0, do: ratio(verified, checked), else: nil)},
-          {0.2, ratio(pr_n, 3)},
+          {0.35, ratio(code_originals, 6)},
+          {0.2, ratio(verified, 4)},
+          {0.15, if(checked > 0, do: ratio(verified, checked), else: nil)},
+          {0.2, ratio(pr_n, 5)},
           {0.1, ratio(delta, 2)}
         ]) || 0
 
@@ -415,7 +424,6 @@ defmodule Ooll.DeveloperValuation.Intel do
 
   defp score_domain(key, originals, source, _context, live?, extra_pairs \\ []) do
     sig = Map.fetch!(@signals, key)
-    n = length(originals)
 
     acc =
       Enum.reduce(originals, %{lang: [], topic: [], keyword: [], path: [], checked: 0, paths: []}, fn r, acc ->
@@ -451,13 +459,15 @@ defmodule Ooll.DeveloperValuation.Intel do
     if union == [] do
       insufficient(key, "low")
     else
-      path_pair =
-        if acc.checked > 0, do: {0.3, ratio(length(acc.path), acc.checked)}, else: nil
+      # Absolute targets: more repositories never lower a score. A single small
+      # repository cannot reach a high score on its own.
+      path_repos = length(Enum.uniq_by(acc.paths, fn {repo, _path} -> repo end))
+      path_pair = if acc.checked > 0, do: {0.3, ratio(path_repos, 2)}, else: nil
 
       base =
         combine([
-          {0.35, ratio(length(union), max(n, 1))},
-          {0.2, if(sig["langs"] != [], do: ratio(length(acc.lang), max(n, 1)), else: nil)},
+          {0.35, ratio(length(union), 3)},
+          {0.2, if(sig["langs"] != [], do: ratio(length(acc.lang), 2), else: nil)},
           {0.15, ratio(length(Enum.uniq(acc.topic ++ acc.keyword)), 3)},
           path_pair
         ] ++ extra_pairs) || 0
@@ -525,7 +535,7 @@ defmodule Ooll.DeveloperValuation.Intel do
     else
       base =
         combine([
-          {0.35, ratio(documented, max(n, 1))},
+          {0.35, ratio(documented, 4)},
           {0.3, ratio(recent, 3)},
           {0.2, ratio(releases, 3)},
           {0.15, ratio(pr_n, 3)}

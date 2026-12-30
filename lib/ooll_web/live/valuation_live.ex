@@ -133,10 +133,11 @@ defmodule OollWeb.ValuationLive do
 
   defp form_values(valuation) do
     us = (valuation.summary || %{})["user_supplied"] || %{}
+    auto = (valuation.summary || %{})["auto_detection"] || %{"role_auto" => true, "seniority_auto" => true}
 
     Map.merge(@default_form, %{
-      "role" => valuation.selected_role,
-      "seniority" => valuation.seniority,
+      "role" => if(auto["role_auto"] == false, do: valuation.selected_role, else: "auto"),
+      "seniority" => if(auto["seniority_auto"] == false, do: valuation.seniority, else: "auto"),
       "region" => valuation.region,
       "currency" => valuation.currency,
       "engagement_type" => valuation.engagement_type,

@@ -28,7 +28,7 @@ defmodule Ooll.DeveloperValuation do
     ValuationShare
   }
 
-  @methodology_version "1.3"
+  @methodology_version "1.4"
   @roles [
     {"Software engineer", "software_engineer"},
     {"Frontend engineer", "frontend_engineer"},
@@ -262,6 +262,7 @@ defmodule Ooll.DeveloperValuation do
     ev = Map.put(ev, :intel, intel)
 
     with {:ok, scenario} <- build_scenario(params, ev) do
+      auto = auto_detection(params)
       benchmark = Benchmarks.approved_for(scenario)
       {adjusted_benchmark, expectation_meta} = adjust_benchmark(benchmark, expectation)
       status = if ev.insufficient?, do: "not_enough_data", else: "ready"
@@ -269,6 +270,7 @@ defmodule Ooll.DeveloperValuation do
       ev =
         ev
         |> Map.put(:live, intel["live"] || %{"live" => false})
+        |> Map.put(:auto_detection, auto)
         |> Map.put(:salary_expectation, expectation_view(expectation))
         |> Map.put(:expectation_meta, expectation_meta)
         |> Map.put(:profile_info, %{
@@ -646,6 +648,8 @@ defmodule Ooll.DeveloperValuation do
       status = if ev.insufficient?, do: "not_enough_data", else: "ready"
       now = DateTime.utc_now(:second)
 
+      ev = Map.put(ev, :auto_detection, auto_detection(params))
+
       valuation = %Valuation{
         github_profile_id: profile.id,
         status: status,
@@ -684,9 +688,15 @@ defmodule Ooll.DeveloperValuation do
   defp build_summary(ev, benchmark, professional) do
     intel = Map.get(ev, :intel) || %{}
 
+    assessed_seniority =
+      case get_in(intel, ["seniority_assessment", "key"]) do
+        key when key in ["intern", "junior", "mid", "senior", "staff", "lead"] -> key
+        _ -> nil
+      end
+
     base = %{
       "suggested_roles" => (ev.roles || %{})["roles"] || [],
-      "suggested_seniority" => (ev.roles || %{})["seniority"],
+      "suggested_seniority" => assessed_seniority || (ev.roles || %{})["seniority"],
       "suggested_seniority_reason" => (ev.roles || %{})["seniority_reason"],
       "missing" => ev.missing,
       "gaps" => ev.gaps,
@@ -712,6 +722,7 @@ defmodule Ooll.DeveloperValuation do
     |> Map.put("profile", Map.get(ev, :profile_info) || %{})
     |> Map.put("salary_expectation", Map.get(ev, :salary_expectation))
     |> Map.put("expectation_meta", Map.get(ev, :expectation_meta) || %{"applied" => false})
+    |> Map.put("auto_detection", Map.get(ev, :auto_detection) || %{"role_auto" => true, "seniority_auto" => true})
   end
 
   # ---------------------------------------------------------------- reports and entitlement
@@ -1345,6 +1356,15 @@ defmodule Ooll.DeveloperValuation do
     end
   end
 
+  defp auto_detection(params) do
+    %{
+      "role_auto" => auto_value?(get(params, :role)),
+      "seniority_auto" => auto_value?(get(params, :seniority))
+    }
+  end
+
+  defp auto_value?(value), do: normalize(value) in [nil, "", "auto"]
+
   defp values(options), do: Enum.map(options, fn {_label, value} -> value end)
 
   defp normalize(nil), do: nil
@@ -1423,10 +1443,11 @@ defmodule Ooll.DeveloperValuation do
 
   defp params_from(%Valuation{} = v) do
     us = (v.summary || %{})["user_supplied"] || %{}
+    auto = (v.summary || %{})["auto_detection"] || %{"role_auto" => true, "seniority_auto" => true}
 
     %{
-      "role" => v.selected_role,
-      "seniority" => v.seniority,
+      "role" => if(auto["role_auto"] == false, do: v.selected_role, else: "auto"),
+      "seniority" => if(auto["seniority_auto"] == false, do: v.seniority, else: "auto"),
       "region" => v.region,
       "currency" => v.currency,
       "engagement_type" => v.engagement_type,

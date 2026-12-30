@@ -118,13 +118,13 @@ defmodule Ooll.DeveloperValuation.Evidence do
       "project_depth" =>
         weighted([
           {0.4, ratio(length(with_desc), 4)},
-          {0.3, ratio(length(documented), n_active)},
+          {0.3, ratio(length(documented), 4)},
           {0.3, ratio(length(recent), 3)}
         ]),
       "engineering_practice" =>
         weighted([
           {0.5, ratio(n_releases, 3)},
-          {0.5, ratio(length(practice), n_active)}
+          {0.5, ratio(length(practice), 3)}
         ]),
       "consistency" =>
         weighted([
@@ -143,7 +143,7 @@ defmodule Ooll.DeveloperValuation.Evidence do
         ]),
       "product_evidence" =>
         weighted([
-          {0.5, ratio(length(documented), n_active)},
+          {0.5, ratio(length(documented), 4)},
           {0.5, ratio(n_releases, 2)}
         ])
     }
@@ -167,8 +167,8 @@ defmodule Ooll.DeveloperValuation.Evidence do
         signal(
           "project_depth",
           "documented_repositories",
-          ratio(length(documented), n_active),
-          "#{length(documented)} of #{n_active} eligible public repositories have both a description and topics.",
+          ratio(length(documented), 4),
+          "#{length(documented)} public repositories have both a description and topics (target: 4).",
           profile.html_url,
           now,
           %{"with_description_and_topics" => length(documented)}
@@ -194,8 +194,8 @@ defmodule Ooll.DeveloperValuation.Evidence do
         signal(
           "engineering_practice",
           "practice_topics",
-          ratio(length(practice), n_active),
-          "#{length(practice)} repositories mention testing, CI, deployment or security topics.",
+          ratio(length(practice), 3),
+          "#{length(practice)} repositories mention testing, CI, deployment or security topics (target: 3).",
           profile.html_url,
           now,
           %{"practice_repositories" => length(practice)}
@@ -248,8 +248,8 @@ defmodule Ooll.DeveloperValuation.Evidence do
         signal(
           "product_evidence",
           "documented_problem",
-          ratio(length(documented), n_active),
-          "#{length(documented)} of #{n_active} repositories describe a problem and add topics.",
+          ratio(length(documented), 4),
+          "#{length(documented)} repositories describe a problem and add topics (target: 4).",
           profile.html_url,
           now,
           %{"documented_repositories" => length(documented)}
