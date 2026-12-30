@@ -8,7 +8,7 @@ defmodule OollWeb.ValuationShareLive do
   use OollWeb, :live_view
 
   alias Ooll.DeveloperValuation
-  alias OollWeb.ValuationReport
+  alias OollWeb.{ValuationFullReport, ValuationReport}
 
   @impl true
   def mount(%{"token" => token}, _session, socket) do
@@ -45,11 +45,15 @@ defmodule OollWeb.ValuationShareLive do
               <p class="t-sm muted" style="margin-top:2px">
                 Shared by @{@owner.username} · Developer Market Estimate · methodology v{@report["methodology_version"]}
               </p>
+              <p class="t-xs muted" style="margin-top:2px">
+                This is an independent assessment unless the developer explicitly accepted the report. It is decision support only.
+              </p>
             </div>
             <span class="tag tag-live">owner-shared link</span>
           </div>
 
           <ValuationReport.summary r={@report} />
+          <ValuationFullReport.report r={@report} />
           <ValuationReport.technical_evidence r={@report} />
           <ValuationReport.portfolio_review r={@report} />
           <ValuationReport.market_comparison r={@report} />

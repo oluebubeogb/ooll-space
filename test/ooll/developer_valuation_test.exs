@@ -4,7 +4,7 @@ defmodule Ooll.DeveloperValuationTest do
   import Ooll.AccountsFixtures
 
   alias Ooll.DeveloperValuation
-  alias Ooll.DeveloperValuation.{Benchmarks, Entitlements, Feedback, Report, Valuation}
+  alias Ooll.DeveloperValuation.{Benchmarks, Compare, Entitlements, Feedback, Report, Valuation}
   alias Ooll.GitHub.{Activity, Claims, Discovery}
 
   defmodule StubClient do
@@ -225,15 +225,16 @@ defmodule Ooll.DeveloperValuationTest do
                DeveloperValuation.generate(user, params(%{"region" => "atlantis"}))
     end
 
-    test "the engine never calls GitHub while generating" do
+    test "falls back to stored metadata when live GitHub fetch fails" do
       user = user_fixture()
       claim!(user)
       Application.put_env(:ooll, :github_client, __MODULE__.RaisingClient)
 
-      assert {:ok, %Valuation{evidence_index: index}} =
+      assert {:ok, %Valuation{evidence_index: index} = v} =
                DeveloperValuation.generate(user, params())
 
       assert is_integer(index)
+      assert v.summary["live"]["live"] == false
     end
   end
 
@@ -709,6 +710,130 @@ defmodule Ooll.DeveloperValuationTest do
 
       assert {:ok, _revoked} = DeveloperValuation.revoke_share(user, v)
       assert {:error, :not_found} = DeveloperValuation.shared_report(token)
+    end
+  end
+
+  describe "live intelligence, comparison and export" do
+    test "live GitHub data builds the 8 competency scores and 9 report sections" do
+      Entitlements.set_paywall(false)
+      user = user_fixture()
+      claim!(user)
+
+      assert {:ok, v} = DeveloperValuation.generate(user, params())
+      assert v.summary["live"]["live"] == true
+      comps = v.summary["competencies"]
+      assert length(comps) == 8
+      assert Enum.map(comps, & &1["weight"]) == [0.25, 0.15, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+      assert Enum.all?(comps, &(&1["confidence"] in ~w(high medium low)))
+      assert is_integer(v.summary["technical_score"]) or v.summary["technical_score"] == nil
+
+      assert {:ok, report} = DeveloperValuation.report_for(user, v)
+      r = report.structured_report
+      assert length(r["section_order"]) == 9
+      assert r["developer_overview"]["login"] == "octocat"
+      assert is_list(r["hiring_recommendation"]["interview_questions"])
+      assert r["hiring_recommendation"]["interview_questions"] != []
+      assert r["estimated_salary"]["available"] == true
+      assert r["estimated_salary"]["range_text"] =~ "NGN"
+    end
+
+    test "evaluate_username works for any public GitHub login without saving" do
+      assert {:ok, %{report: report, valuation: valuation}} =
+               DeveloperValuation.evaluate_username("octocat", params())
+
+      assert report.report_kind == "premium"
+      assert report.structured_report["developer_overview"]["login"] == "octocat"
+      assert valuation.id == nil
+      assert Repo.aggregate(Valuation, :count) == 0
+
+      assert {:error, :invalid_username} =
+               DeveloperValuation.evaluate_username("bad login!", params())
+    end
+
+    test "salary expectation shifts the range by at most 10% and never replaces the benchmark" do
+      Entitlements.set_paywall(false)
+      user = user_fixture()
+      claim!(user)
+      benchmark!()
+      assert {:ok, v1} = DeveloperValuation.generate(user, params())
+      assert v1.compensation_min == 700_000
+
+      assert {:ok, _exp} =
+               DeveloperValuation.save_salary_expectation(user, %{
+                 "amount" => "2500000",
+                 "currency" => "NGN",
+                 "period" => "monthly",
+                 "employment_type" => "employee",
+                 "work_arrangement" => "remote"
+               })
+
+      assert {:ok, v2} = DeveloperValuation.generate(user, params())
+      assert v2.id != v1.id
+      assert v2.compensation_min > 700_000
+      assert v2.compensation_min <= 700_000 + 80_000
+      assert v2.compensation_max <= 1_500_000 + 80_000
+      assert {:ok, report} = DeveloperValuation.report_for(user, v2)
+      assert report.structured_report["salary_expectation"]["amount"] == 2_500_000
+
+      assert get_in(report.structured_report, ["estimated_salary", "expectation_impact", "applied"]) ==
+               true
+    end
+
+    test "comparison validates 2 to 5 usernames, builds side-by-side rows and saves private notes" do
+      user = premium_user!()
+      assert {:error, :need_two} = Compare.parse_usernames("octocat")
+      assert {:error, :too_many} = Compare.parse_usernames("a, b, c, d, e, f")
+      assert {:error, :invalid_username} = Compare.parse_usernames("octocat, bad login!")
+
+      assert {:ok, comparison} = Compare.build(user, "octocat, empty", params())
+      assert length(comparison["developers"]) == 2
+      [row | _] = comparison["developers"]
+      assert row["username"] in ["octocat", "empty"]
+      assert is_list(row["competencies"])
+      assert comparison["summary"] =~ "highest overall technical score"
+      assert is_binary(comparison["role_fit"])
+
+      assert {:ok, saved} = Compare.save(user, ["octocat", "empty"], params(), comparison)
+      assert {:ok, loaded} = Compare.get_comparison(user, saved.id)
+      assert loaded.owner_user_id == user.id
+
+      other = premium_user!()
+      assert {:error, :not_found} = Compare.get_comparison(other, saved.id)
+
+      assert {:ok, _note} = Compare.save_note(user, "octocat", "Strong backend signals.")
+      assert Compare.notes_for(user, ["octocat"])["octocat"] =~ "Strong backend"
+      assert Compare.notes_for(other, ["octocat"]) == %{}
+    end
+
+    test "PDF export produces a valid PDF binary for the report" do
+      Entitlements.set_paywall(false)
+      user = user_fixture()
+      claim!(user)
+      assert {:ok, v} = DeveloperValuation.generate(user, params())
+      assert {:ok, report} = DeveloperValuation.report_for(user, v)
+
+      pdf =
+        Ooll.DeveloperValuation.Pdf.from_report(report.structured_report, %{
+          "username" => "octocat"
+        })
+
+      assert String.starts_with?(pdf, "%PDF-1.4")
+      assert String.ends_with?(pdf, "%%EOF\n")
+      assert pdf =~ "/Type /Page"
+      assert pdf =~ "Technical competency scores"
+      assert pdf =~ "Estimated monthly salary"
+    end
+
+    test "the valuation worker runs the pipeline in the background" do
+      user = user_fixture()
+      claim!(user)
+
+      assert :ok =
+               Ooll.Workers.ValuationEvaluate.perform(%Oban.Job{
+                 args: %{"user_id" => user.id, "params" => params()}
+               })
+
+      assert Repo.aggregate(Valuation, :count) == 1
     end
   end
 

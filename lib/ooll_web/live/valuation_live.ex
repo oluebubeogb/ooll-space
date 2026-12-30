@@ -9,8 +9,8 @@ defmodule OollWeb.ValuationLive do
 
   alias Ooll.Accounts
   alias Ooll.DeveloperValuation
-  alias Ooll.DeveloperValuation.Entitlements
-  alias OollWeb.ValuationReport
+  alias Ooll.DeveloperValuation.{Entitlements, SalaryExpectation}
+  alias OollWeb.{ValuationFullReport, ValuationReport}
 
   @default_form %{
     "role" => "auto",
@@ -30,7 +30,7 @@ defmodule OollWeb.ValuationLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(page_title: "Developer valuation", tab: "overview", share_url: nil)
+     |> assign(page_title: "Developer valuation", tab: "overview", share_url: nil, calculating: false, job_id: nil)
      |> load()}
   end
 
@@ -99,6 +99,12 @@ defmodule OollWeb.ValuationLive do
       repos: repos,
       excluded: excluded,
       form: form_values(valuation),
+      expectation: DeveloperValuation.get_salary_expectation(user),
+      exp_form:
+        exp_form_values(
+          DeveloperValuation.get_salary_expectation(user),
+          form_values(valuation)
+        ),
       options: DeveloperValuation.options(),
       tabs: tabs,
       tab: tab,
@@ -152,17 +158,84 @@ defmodule OollWeb.ValuationLive do
   def handle_event("calculate", %{"valuation" => params}, socket) do
     form = Map.merge(socket.assigns.form, params)
 
-    case DeveloperValuation.generate(socket.assigns.user, form) do
-      {:ok, _valuation} ->
+    case DeveloperValuation.enqueue_generate(socket.assigns.user, form) do
+      {:ok, job} ->
+        Process.send_after(self(), :valuation_job, 1200)
+
+        {:noreply,
+         assign(socket,
+           form: form,
+           calculating: true,
+           job_id: job.id,
+           share_url: nil,
+           tab: "overview"
+         )}
+
+      _ ->
+        case DeveloperValuation.generate(socket.assigns.user, form) do
+          {:ok, _valuation} ->
+            {:noreply,
+             socket
+             |> assign(form: form, share_url: nil, tab: "overview", calculating: false)
+             |> load()
+             |> put_flash(:info, "Estimate ready.")}
+
+          {:error, reason} ->
+            {:noreply, socket |> assign(form: form) |> put_flash(:error, error_message(reason))}
+        end
+    end
+  end
+
+  @impl true
+  def handle_info(:valuation_job, socket) do
+    job_id = socket.assigns[:job_id]
+
+    cond do
+      is_nil(job_id) ->
+        {:noreply, assign(socket, calculating: false)}
+
+      true ->
+        case Ooll.Repo.get(Oban.Job, job_id) do
+          %{state: "completed"} ->
+            {:noreply,
+             socket
+             |> assign(calculating: false, job_id: nil, share_url: nil, tab: "overview")
+             |> load()
+             |> put_flash(:info, "Estimate ready.")}
+
+          %{state: state} when state in ["cancelled", "discarded"] ->
+            {:noreply,
+             socket
+             |> assign(calculating: false, job_id: nil)
+             |> load()
+             |> put_flash(:error, "Could not calculate. Check the values and try again.")}
+
+          nil ->
+            {:noreply, assign(socket, calculating: false, job_id: nil)}
+
+          _ ->
+            Process.send_after(self(), :valuation_job, 1500)
+            {:noreply, socket}
+        end
+    end
+  end
+
+  def handle_event("save_expectation", %{"expectation" => exp}, socket) do
+    case DeveloperValuation.save_salary_expectation(socket.assigns.user, exp) do
+      {:ok, _expectation} ->
         {:noreply,
          socket
-         |> assign(form: form, share_url: nil, tab: "overview")
          |> load()
-         |> put_flash(:info, "Estimate ready.")}
+         |> put_flash(:info, "Salary expectation saved. Recalculate to apply it.")}
 
       {:error, reason} ->
-        {:noreply, socket |> assign(form: form) |> put_flash(:error, error_message(reason))}
+        {:noreply, put_flash(socket, :error, error_message(reason))}
     end
+  end
+
+  def handle_event("delete_expectation", _params, socket) do
+    DeveloperValuation.delete_salary_expectation(socket.assigns.user)
+    {:noreply, socket |> load() |> put_flash(:info, "Salary expectation removed.")}
   end
 
   def handle_event("refresh", _params, socket) do
@@ -325,6 +398,7 @@ defmodule OollWeb.ValuationLive do
   defp error_message({:rate_limited, %DateTime{} = retry_at}),
     do: "Refresh limit reached. Try again after #{Calendar.strftime(retry_at, "%d %b %H:%M")} UTC."
 
+  defp error_message(%Ecto.Changeset{}), do: "Enter a valid salary amount and currency."
   defp error_message(_), do: "That did not work. Try again."
 
   # ---------------------------------------------------------------- components
@@ -346,6 +420,32 @@ defmodule OollWeb.ValuationLive do
       </select>
     </div>
     """
+  end
+
+  defp exp_form_values(nil, form) do
+    %{
+      "amount" => "",
+      "currency" => form["currency"] || "USD",
+      "period" => "monthly",
+      "employment_type" => "employee",
+      "work_arrangement" => "any",
+      "location_preference" => "",
+      "negotiable" => false,
+      "is_public" => false
+    }
+  end
+
+  defp exp_form_values(%SalaryExpectation{} = e, _form) do
+    %{
+      "amount" => e.amount,
+      "currency" => e.currency,
+      "period" => e.period,
+      "employment_type" => e.employment_type,
+      "work_arrangement" => e.work_arrangement,
+      "location_preference" => e.location_preference || "",
+      "negotiable" => e.negotiable,
+      "is_public" => e.is_public
+    }
   end
 
   # ---------------------------------------------------------------- render
@@ -387,6 +487,23 @@ defmodule OollWeb.ValuationLive do
             >
               <.ico name="upload" class="icon-14" /> Export JSON
             </a>
+            <a
+              :if={@premium && @valuation}
+              href={~p"/developer-valuation/export.pdf"}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-ghost"
+              style="height:30px"
+            >
+              <.ico name="upload" class="icon-14" /> Export PDF
+            </a>
+            <.link
+              navigate={~p"/developer-valuation/compare"}
+              class="btn btn-soft"
+              style="height:30px"
+            >
+              <.ico name="layers" class="icon-14" /> Compare developers
+            </.link>
           </div>
         </div>
 
@@ -522,9 +639,13 @@ defmodule OollWeb.ValuationLive do
               </details>
 
               <div class="row gap8" style="flex-wrap:wrap;margin-top:10px">
-                <button type="submit" class="btn btn-primary" phx-disable-with="Calculating…">
+                <button type="submit" class="btn btn-primary" phx-disable-with="Calculating…" disabled={@calculating}>
                   <.ico name="sparkles" class="icon-14" />
-                  {if @valuation, do: "Recalculate", else: "Get my valuation"}
+                  {cond do
+                    @calculating -> "Calculating…"
+                    @valuation -> "Recalculate"
+                    true -> "Get my valuation"
+                  end}
                 </button>
                 <button
                   :if={@valuation}
@@ -594,6 +715,8 @@ defmodule OollWeb.ValuationLive do
     <ValuationReport.summary r={@report} />
 
     <%= if @premium do %>
+      <ValuationFullReport.report r={@report} />
+
       <section class="card disc-panel val-section">
         <div class="rail-head">
           <.hlabel icon="info">Executive snapshot</.hlabel>
@@ -954,6 +1077,113 @@ defmodule OollWeb.ValuationLive do
 
     <section class="card disc-panel val-section">
       <div class="rail-head">
+        <.hlabel icon="wallet">Salary expectation (optional)</.hlabel>
+        <span class="tag">{if @expectation, do: "saved", else: "not set"}</span>
+      </div>
+      <p class="t-sm muted">
+        Your expectation is self-reported and private by default. It can move the evidence-based range by at most 10% of the benchmark band. It never replaces the benchmark. Recalculate after saving to apply it.
+      </p>
+      <form id="expectation-form" phx-submit="save_expectation" class="val-form" style="margin-top:8px">
+        <div class="val-grid val-grid-2">
+          <div class="field">
+            <label for="exp-amount">Expected amount (per period)</label>
+            <input
+              id="exp-amount"
+              type="number"
+              min="1"
+              name="expectation[amount]"
+              value={@exp_form["amount"]}
+              placeholder="e.g. 900000"
+            />
+          </div>
+          <div class="field">
+            <label for="exp-currency">Currency</label>
+            <select id="exp-currency" name="expectation[currency]">
+              <option
+                :for={{_label, value} <- @options["currencies"]}
+                value={value}
+                selected={@exp_form["currency"] == value}
+              >
+                {value}
+              </option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="exp-period">Period</label>
+            <select id="exp-period" name="expectation[period]">
+              <option value="monthly" selected={@exp_form["period"] == "monthly"}>Monthly</option>
+              <option value="annual" selected={@exp_form["period"] == "annual"}>Annual</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="exp-employment">Employment type</label>
+            <select id="exp-employment" name="expectation[employment_type]">
+              <option value="employee" selected={@exp_form["employment_type"] == "employee"}>Employee</option>
+              <option value="contract" selected={@exp_form["employment_type"] == "contract"}>Contract</option>
+              <option value="freelance" selected={@exp_form["employment_type"] == "freelance"}>Freelance</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="exp-arrangement">Work arrangement</label>
+            <select id="exp-arrangement" name="expectation[work_arrangement]">
+              <option value="any" selected={@exp_form["work_arrangement"] == "any"}>Any</option>
+              <option value="remote" selected={@exp_form["work_arrangement"] == "remote"}>Remote</option>
+              <option value="hybrid" selected={@exp_form["work_arrangement"] == "hybrid"}>Hybrid</option>
+              <option value="onsite" selected={@exp_form["work_arrangement"] == "onsite"}>Onsite</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="exp-location">Location preference</label>
+            <input
+              id="exp-location"
+              type="text"
+              name="expectation[location_preference]"
+              value={@exp_form["location_preference"]}
+              placeholder="e.g. Lagos or remote"
+            />
+          </div>
+        </div>
+        <input type="hidden" name="expectation[negotiable]" value="false" />
+        <input type="hidden" name="expectation[is_public]" value="false" />
+        <div class="row gap8 wrap" style="margin-top:4px">
+          <label class="row gap6 t-sm" style="align-items:center">
+            <input
+              type="checkbox"
+              name="expectation[negotiable]"
+              value="true"
+              checked={@exp_form["negotiable"] == true}
+            /> Negotiable
+          </label>
+          <label class="row gap6 t-sm" style="align-items:center">
+            <input
+              type="checkbox"
+              name="expectation[is_public]"
+              value="true"
+              checked={@exp_form["is_public"] == true}
+            /> Make expectation public
+          </label>
+        </div>
+        <div class="row gap8" style="flex-wrap:wrap;margin-top:8px">
+          <button type="submit" class="btn btn-soft" phx-disable-with="Saving…">
+            <.ico name="check" class="icon-14" /> Save expectation
+          </button>
+          <button
+            :if={@expectation}
+            type="button"
+            class="btn btn-ghost"
+            phx-click="delete_expectation"
+          >
+            <.ico name="trash" class="icon-14" /> Remove expectation
+          </button>
+        </div>
+        <p class="t-xs muted" style="margin-top:6px">
+          A private expectation is never shown to other users. The report shows when an expectation moved the range.
+        </p>
+      </form>
+    </section>
+
+    <section class="card disc-panel val-section">
+      <div class="rail-head">
         <.hlabel icon="history">Refresh controls</.hlabel>
         <span class={["tag", @valuation.refresh_enabled && "tag-live"]}>
           {if @valuation.refresh_enabled, do: "refresh on", else: "refresh off"}
@@ -1038,6 +1268,8 @@ defmodule OollWeb.ValuationLive do
             <label for="fb-type">Type</label>
             <select id="fb-type" name="feedback[feedback_type]">
               <option value="correction">Correction</option>
+              <option value="dispute">Dispute</option>
+              <option value="comment">Comment</option>
               <option value="appeal">Appeal</option>
             </select>
           </div>

@@ -3,6 +3,11 @@ defmodule Ooll.DeveloperValuation.Report do
   A stored valuation report: the short summary for Free users, or the full
   structured Premium report. Also builds the report sections from a valuation
   snapshot so old reports are never rewritten when the methodology changes.
+
+  The full report follows the standard order: developer overview, portfolio and
+  ownership analysis, technical competency scores, strengths, gaps and risks,
+  seniority classification, single estimated salary range, hiring
+  recommendation with interview questions, and methodology notes.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -50,6 +55,20 @@ defmodule Ooll.DeveloperValuation.Report do
     :crypto.hash(:sha256, token) |> Base.encode16(case: :lower)
   end
 
+  def section_order do
+    [
+      "Developer overview",
+      "GitHub portfolio & ownership analysis",
+      "Technical competency scores",
+      "Technical strengths",
+      "Gaps / risks",
+      "Seniority classification",
+      "Estimated market salary",
+      "Hiring recommendation & interview questions",
+      "Evidence confidence & methodology notes"
+    ]
+  end
+
   @doc """
   Builds report sections for a valuation snapshot. The `plan` is `:premium` or
   `:free`. Free reports store only a short summary and a locked-section preview,
@@ -95,12 +114,29 @@ defmodule Ooll.DeveloperValuation.Report do
             "compensation" => base["compensation"],
             "benchmark_as_of" => iso(v.benchmark_as_of)
           },
+          "section_order" => section_order(),
+          "developer_overview" => developer_overview(v, s),
+          "portfolio_ownership" => s["ownership"] || empty_ownership(),
+          "competency_scores" => %{
+            "technical_score" => s["technical_score"],
+            "competencies" => s["competencies"] || [],
+            "weights_note" =>
+              "Fixed weights: original engineering contributions 25%, backend & API 15%, frontend 10%, database 10%, architecture 10%, DevOps 10%, security/testing/reliability 10%, problem-solving/product 10%."
+          },
+          "technical_strengths" => s["strengths"] || [],
+          "gaps_risks" => s["gaps"] || [],
+          "seniority_assessment" => s["seniority_assessment"] || empty_seniority(),
+          "estimated_salary" => estimated_salary(v, bench, s),
+          "hiring_recommendation" => s["hiring"] || empty_hiring(),
+          "evidence_methodology" => evidence_methodology(v, s, bench),
+          "salary_expectation" => s["salary_expectation"],
+          "live_data" => s["live"] || %{"live" => false},
           "portfolio_review" => %{
             "repositories" => s["repositories"] || [],
             "categories" => s["categories"] || %{},
             "missing" => s["missing"] || [],
             "note" =>
-              "Repository evidence comes from public metadata stored by Ooll. Private work is not penalised."
+              "Repository evidence comes from public GitHub data stored by Ooll plus a live public fetch when available. Private work is not penalised."
           },
           "technical_evidence_map" => %{
             "languages" => s["languages"] || %{},
@@ -113,7 +149,7 @@ defmodule Ooll.DeveloperValuation.Report do
             "category" => category(s, "engineering_practice"),
             "missing" => s["missing"] || [],
             "note" =>
-              "Release discipline and visible practice topics are scored. Test suites, CI workflows and code review history are not inspected from stored metadata."
+              "Release discipline, visible practice topics and, when live data is available, file names for tests, CI and deployment are used."
           },
           "consistency_analysis" => %{
             "category" => category(s, "consistency"),
@@ -124,7 +160,7 @@ defmodule Ooll.DeveloperValuation.Report do
           "open_source_footprint" => %{
             "category" => category(s, "open_source"),
             "note" =>
-              "Maintained releases and repositories forked by others are signals. Stars and forks are not treated as direct quality measures."
+              "Maintained releases, merged pull requests to other projects and repositories forked by others are signals. Stars and forks are not treated as direct quality measures."
           },
           "market_comparison" => market_comparison(v, bench),
           "scenario_analysis" => %{
@@ -159,6 +195,10 @@ defmodule Ooll.DeveloperValuation.Report do
 
   def locked_sections do
     [
+      %{"key" => "overview", "title" => "Developer overview", "locked" => true},
+      %{"key" => "ownership", "title" => "Portfolio and ownership analysis", "locked" => true},
+      %{"key" => "competencies", "title" => "Technical competency scores", "locked" => true},
+      %{"key" => "hiring", "title" => "Hiring recommendation and interview questions", "locked" => true},
       %{"key" => "evidence", "title" => "Technical evidence map", "locked" => true},
       %{"key" => "market", "title" => "Market comparison", "locked" => true},
       %{"key" => "portfolio", "title" => "Portfolio review", "locked" => true},
@@ -222,6 +262,144 @@ defmodule Ooll.DeveloperValuation.Report do
   end
 
   def benchmark_for(_), do: nil
+
+  # ---------------------------------------------------------------- sections
+
+  defp developer_overview(%Valuation{} = v, s) do
+    p = s["profile"] || %{}
+    ownership = s["ownership"] || %{}
+    live = s["live"] || %{}
+
+    %{
+      "login" => p["login"],
+      "name" => p["name"],
+      "profile_url" => p["url"],
+      "bio" => p["bio"],
+      "location" => p["location"],
+      "role" => v.selected_role,
+      "seniority" => v.seniority,
+      "technical_score" => s["technical_score"],
+      "original_work_percent" => ownership["original_work_percent"],
+      "public_repositories" => s["repository_count"] || 0,
+      "live" => live["live"] == true,
+      "fetched_at" => live["fetched_at"],
+      "summary" =>
+        "#{p["name"] || p["login"] || "Developer"} is assessed as a #{Ooll.DeveloperValuation.label("roles", v.selected_role)} for the selected #{Ooll.DeveloperValuation.label("regions", v.region)} market. Overall technical score: #{s["technical_score"] || "not available"}. Original work share: #{ownership["original_work_percent"] || 0}%."
+    }
+  end
+
+  defp estimated_salary(%Valuation{} = v, bench, s) do
+    comp = compensation(v, bench)
+    meta = s["expectation_meta"] || %{}
+
+    drivers =
+      [
+        if(is_integer(s["technical_score"]),
+          do: "Demonstrated technical ability: overall score #{s["technical_score"]}/100.",
+          else: nil
+        ),
+        "Seniority classification: #{get_in(s, ["seniority_assessment", "classification"]) || v.seniority}.",
+        "Selected market cohort: #{Ooll.DeveloperValuation.label("roles", v.selected_role)}, #{Ooll.DeveloperValuation.label("regions", v.region)}, #{v.currency}, #{v.engagement_type}, #{v.basis}.",
+        if(bench != nil,
+          do: "Dated benchmark: #{bench.source_name} (collected #{date_text(iso(bench.collected_at))}, sample #{bench.sample_size || 0}).",
+          else: nil
+        ),
+        if(meta["applied"] == true,
+          do: "Self-reported salary expectation shifted the range by #{meta["shift"]} #{v.currency} (limited to 10% of the benchmark band). It never replaces the benchmark.",
+          else: nil
+        )
+      ]
+      |> Enum.reject(&is_nil/1)
+
+    %{
+      "available" => comp["available"],
+      "min" => v.compensation_min,
+      "max" => v.compensation_max,
+      "median" => v.compensation_median,
+      "currency" => v.currency,
+      "period" => "monthly",
+      "basis" => v.basis,
+      "heading" => "Estimated monthly salary",
+      "range_text" =>
+        if(comp["available"],
+          do: "#{v.currency} #{group(v.compensation_min)} - #{v.currency} #{group(v.compensation_max)}",
+          else: "Not available"
+        ),
+      "context_line" =>
+        "#{String.capitalize(v.basis)} per month · #{Ooll.DeveloperValuation.label("regions", v.region)}",
+      "drivers" => drivers,
+      "expectation_impact" => %{
+        "applied" => meta["applied"] == true,
+        "self_reported" => meta["self_reported"] == true,
+        "note" =>
+          "A self-reported salary expectation can move the bounds by at most 10% of the benchmark band. It never replaces the evidence-based range."
+      }
+    }
+  end
+
+  defp evidence_methodology(%Valuation{} = v, s, bench) do
+    live = s["live"] || %{}
+
+    %{
+      "confidence" => v.confidence,
+      "confidence_reason" => v.confidence_reason,
+      "methodology_version" => v.methodology_version,
+      "generated_at" => iso(v.generated_at),
+      "live" => live,
+      "benchmark_source" =>
+        if(bench != nil,
+          do: "#{bench.source_name} (collected #{date_text(iso(bench.collected_at))}).",
+          else: "No market reference data was available."
+        ),
+      "guardrails" => [
+        "Forks get credit only for verified changes. The profile README is excluded.",
+        "Confidence is shown for every score. Missing evidence is marked \"Insufficient public evidence\".",
+        "Commit counts are never used as a productivity metric.",
+        "User-supplied claims are labelled and kept separate from verified public data.",
+        "Salary benchmarking uses dated market data with a visible source."
+      ],
+      "notes" => [
+        live["note"] || "Live data status is unknown for this snapshot.",
+        "Raw public evidence is stored separately from the generated report so the report can be regenerated when the method improves.",
+        "Findings are advisory. Do not use this report to rank, reject or automatically select candidates."
+      ]
+    }
+  end
+
+  defp empty_ownership do
+    %{
+      "original_count" => 0,
+      "fork_count" => 0,
+      "docs_only_count" => 0,
+      "fork_delta_count" => 0,
+      "merged_pr_count" => 0,
+      "own_ratio" => 0.0,
+      "original_work_percent" => 0,
+      "contributions" => [],
+      "summary" => "No ownership analysis is stored for this snapshot."
+    }
+  end
+
+  defp empty_seniority do
+    %{
+      "classification" => "Not available",
+      "key" => nil,
+      "justification" => "Seniority assessment is not stored for this snapshot.",
+      "factors" => []
+    }
+  end
+
+  defp empty_hiring do
+    %{
+      "recommendation" => "Not available",
+      "summary" => "Hiring signal is not stored for this snapshot. Recalculate the valuation to build it.",
+      "next_step" => "",
+      "interview_questions" => [],
+      "note" => "Decision support only. Do not use this report to auto-reject candidates."
+    }
+  end
+
+  # ---------------------------------------------------------------- market and growth
 
   defp market_comparison(_v, nil) do
     %{
@@ -318,6 +496,27 @@ defmodule Ooll.DeveloperValuation.Report do
       }
     end)
   end
+
+  # ---------------------------------------------------------------- helpers
+
+  defp date_text(nil), do: "unknown date"
+
+  defp date_text(iso) when is_binary(iso) do
+    case DateTime.from_iso8601(iso) do
+      {:ok, dt, _} -> Calendar.strftime(dt, "%d %b %Y")
+      _ -> iso
+    end
+  end
+
+  defp group(n) when is_integer(n) do
+    n
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
+  end
+
+  defp group(nil), do: "0"
 
   defp category(s, key) do
     get_in(s, ["categories", key]) || %{}

@@ -12,16 +12,20 @@ defmodule Ooll.DeveloperValuation do
   alias Ooll.GitHub.{Activity, Discovery, Policy, Profile, Repository}
 
   alias Ooll.DeveloperValuation.{
+    Benchmark,
     Benchmarks,
     Entitlements,
     Evidence,
     Feedback,
+    Intel,
+    LiveSource,
     Report,
+    SalaryExpectation,
     Valuation,
     ValuationEvidence
   }
 
-  @methodology_version "1.1"
+  @methodology_version "1.2"
   @roles [
     {"Software engineer", "software_engineer"},
     {"Frontend engineer", "frontend_engineer"},
@@ -231,30 +235,47 @@ defmodule Ooll.DeveloperValuation do
     professional =
       professional_from(params, (latest && latest.summary["user_supplied"]) || %{})
 
-    repos =
-      Repo.all(
-        from r in Repository,
-          join: pr in Ooll.GitHub.ProfileRepository,
-          on: pr.github_repository_id == r.id,
-          where: pr.github_profile_id == ^profile.id
+    stored = stored_repos(profile)
+    stored_activity = stored_activities(profile)
+
+    {effective_profile, repos, activities, context} =
+      live_or_stored(profile, stored, stored_activity)
+
+    ev = Evidence.extract(effective_profile, repos, activities, excluded, professional)
+
+    intel =
+      Intel.analyze(
+        profile.login,
+        repos,
+        activities,
+        Map.put(context, "excluded_ids", excluded),
+        professional
       )
 
-    activities =
-      Repo.all(
-        from a in Activity,
-          where: a.github_profile_id == ^profile.id,
-          order_by: [desc: a.source_created_at, desc: a.id],
-          limit: 200
-      )
-
-    ev = Evidence.extract(profile, repos, activities, excluded, professional)
+    expectation = SalaryExpectation.for_user(user.id)
 
     with {:ok, scenario} <- build_scenario(params, ev) do
       benchmark = Benchmarks.approved_for(scenario)
+      {adjusted_benchmark, expectation_meta} = adjust_benchmark(benchmark, expectation)
       status = if ev.insufficient?, do: "not_enough_data", else: "ready"
 
+      ev =
+        ev
+        |> Map.put(:intel, intel)
+        |> Map.put(:live, intel["live"] || %{"live" => false})
+        |> Map.put(:salary_expectation, expectation_view(expectation))
+        |> Map.put(:expectation_meta, expectation_meta)
+        |> Map.put(:profile_info, %{
+          "login" => profile.login,
+          "name" => profile.name,
+          "url" => profile.html_url,
+          "bio" => profile.bio,
+          "location" => profile.location,
+          "public_repos" => profile.public_repos
+        })
+
       inputs_hash =
-        inputs_hash(profile, scenario, ev, professional, benchmark, excluded)
+        inputs_hash(profile, scenario, ev, professional, adjusted_benchmark, excluded)
 
       if latest != nil and latest.inputs_hash == inputs_hash and
            latest.methodology_version == @methodology_version and latest.status == status and
@@ -267,12 +288,55 @@ defmodule Ooll.DeveloperValuation do
           latest,
           scenario,
           ev,
-          benchmark,
+          adjusted_benchmark,
           status,
           inputs_hash,
           excluded
         )
       end
+    end
+  end
+
+  defp stored_repos(profile) do
+    Repo.all(
+      from r in Repository,
+        join: pr in Ooll.GitHub.ProfileRepository,
+        on: pr.github_repository_id == r.id,
+        where: pr.github_profile_id == ^profile.id
+    )
+  end
+
+  defp stored_activities(profile) do
+    Repo.all(
+      from a in Activity,
+        where: a.github_profile_id == ^profile.id,
+        order_by: [desc: a.source_created_at, desc: a.id],
+        limit: 200
+    )
+  end
+
+  defp offline_context do
+    %{
+      "live" => false,
+      "fetched_at" => nil,
+      "prs" => [],
+      "source" => %{},
+      "fork_commit_counts" => %{},
+      "source_repos_inspected" => 0
+    }
+  end
+
+  defp live_or_stored(%Profile{} = profile, stored, stored_activity) do
+    case LiveSource.fetch(profile.login) do
+      {:ok, snap} ->
+        by_github_id = Map.new(stored, fn r -> {r.github_repo_id, r.id} end)
+        repos = Enum.map(snap.repos, fn r -> %{r | id: Map.get(by_github_id, r.github_repo_id)} end)
+        effective = %{profile | last_synced_at: DateTime.utc_now(:second)}
+        activities = stored_activity ++ snap.activities
+        {effective, repos, activities, snap.context}
+
+      _ ->
+        {profile, stored, stored_activity, offline_context()}
     end
   end
 
@@ -370,76 +434,208 @@ defmodule Ooll.DeveloperValuation do
   end
 
   @doc """
-  Ephemeral, unsaved estimate for a GitHub profile that has no owner valuation
-  yet. Used on the public valuation page, including unclaimed profiles.
+  Ephemeral, unsaved estimate for a GitHub profile. Uses a live public fetch
+  when GitHub is reachable, otherwise stored repository data. Used on the
+  public valuation page, including unclaimed profiles.
   """
   def preview(%Profile{} = profile, params \\ %{}) when is_map(params) do
     if not Entitlements.enabled?() do
       {:error, :disabled}
     else
-      professional = professional_from(params, %{})
+      {effective, repos, activities, context} = preview_source(profile)
 
-      repos =
-        Repo.all(
-          from r in Repository,
-            join: pr in Ooll.GitHub.ProfileRepository,
-            on: pr.github_repository_id == r.id,
-            where: pr.github_profile_id == ^profile.id
-        )
+      do_preview(effective, repos, activities, context, params, :free)
+    end
+  end
 
-      activities =
-        Repo.all(
-          from a in Activity,
-            where: a.github_profile_id == ^profile.id,
-            order_by: [desc: a.source_created_at, desc: a.id],
-            limit: 200
-        )
+  @doc "Ephemeral estimate for any public GitHub username (live fetch first, stored profile fallback)."
+  def preview_username(username, params \\ %{}) when is_binary(username) do
+    if not Entitlements.enabled?() do
+      {:error, :disabled}
+    else
+      username = normalize_username(username)
 
-      ev = Evidence.extract(profile, repos, activities, [], professional)
+      with true <- valid_username?(username) || {:error, :invalid_username} do
+        case live_subject(username, source_repos: 2) do
+          {:ok, profile, repos, activities, context} ->
+            do_preview(profile, repos, activities, context, params, :free)
 
-      with {:ok, scenario} <- build_scenario(params, ev) do
-        benchmark = Benchmarks.approved_for(scenario)
-        status = if ev.insufficient?, do: "not_enough_data", else: "ready"
-        now = DateTime.utc_now(:second)
-
-        valuation = %Valuation{
-          github_profile_id: profile.id,
-          status: status,
-          selected_role: scenario.role,
-          seniority: scenario.seniority,
-          region: scenario.region,
-          currency: scenario.currency,
-          engagement_type: scenario.engagement,
-          basis: scenario.basis,
-          evidence_index: if(ev.insufficient?, do: nil, else: ev.index),
-          compensation_min: benchmark && benchmark.min_amount,
-          compensation_max: benchmark && benchmark.max_amount,
-          compensation_median: benchmark && benchmark.median_amount,
-          benchmark_id: benchmark && benchmark.id,
-          benchmark: benchmark,
-          benchmark_as_of: benchmark && benchmark.collected_at,
-          confidence: ev.confidence,
-          confidence_reason: ev.confidence_reason,
-          methodology_version: @methodology_version,
-          generated_at: now,
-          visibility: "private",
-          refresh_enabled: false,
-          excluded_repository_ids: [],
-          summary: build_summary(ev, benchmark, professional),
-          years_experience: professional["years_experience"],
-          role_history: professional["role_history"],
-          certifications: professional["certifications"],
-          portfolio_notes: professional["portfolio_notes"],
-          preferred_work_type: professional["preferred_work_type"]
-        }
-
-        {:ok, %{valuation: valuation, report: Report.build(valuation, :free), tier: :free}}
+          {:error, reason} ->
+            {:error, reason}
+        end
       end
     end
   end
 
+  @doc "Full independent evaluation for one username. Used by the comparison feature."
+  def evaluate_username(username, params \\ %{}) when is_binary(username) do
+    if not Entitlements.enabled?() do
+      {:error, :disabled}
+    else
+      username = normalize_username(username)
+
+      with true <- valid_username?(username) || {:error, :invalid_username} do
+        case live_subject(username, source_repos: 2) do
+          {:ok, profile, repos, activities, context} ->
+            case do_preview(profile, repos, activities, context, params, :premium) do
+              {:ok, result} -> {:ok, Map.put(result, :username, username)}
+              other -> other
+            end
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+      end
+    end
+  end
+
+  @doc "Builds an unsaved profile struct from live GitHub data for a username."
+  def live_profile(username) when is_binary(username) do
+    username = normalize_username(username)
+
+    case LiveSource.profile_only(username) do
+      {:ok, profile_map} -> {:ok, profile_struct(profile_map, username)}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  def normalize_username(value) do
+    value
+    |> to_string()
+    |> String.trim()
+    |> String.trim_leading("@")
+    |> then(fn v -> Regex.replace(~r{\Ahttps?://(www\.)?github\.com/}i, v, "") end)
+    |> String.trim_trailing("/")
+  end
+
+  def valid_username?(username) when is_binary(username) do
+    Regex.match?(~r/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, username)
+  end
+
+  def valid_username?(_), do: false
+
+  defp preview_source(%Profile{} = profile) do
+    stored = if profile.id, do: stored_repos(profile), else: []
+    stored_activity = if profile.id, do: stored_activities(profile), else: []
+    live_or_stored(profile, stored, stored_activity)
+  end
+
+  defp live_subject(username, opts) do
+    case LiveSource.fetch(username, opts) do
+      {:ok, snap} ->
+        profile = live_profile_struct(snap, username)
+        {:ok, profile, snap.repos, snap.activities, snap.context}
+
+      _ ->
+        case Discovery.get_public_profile(username) do
+          %Profile{} = profile ->
+            repos = stored_repos(profile)
+            activities = stored_activities(profile)
+
+            if repos == [] and activities == [] do
+              {:error, :no_profile}
+            else
+              {:ok, profile, repos, activities, offline_context()}
+            end
+
+          _ ->
+            {:error, :not_found}
+        end
+    end
+  end
+
+  defp live_profile_struct(snap, username), do: profile_struct(snap.profile, username)
+
+  defp profile_struct(p, username) do
+    now = DateTime.utc_now(:second)
+
+    %Profile{
+      github_user_id: p["github_user_id"],
+      login: p["login"] || username,
+      name: p["name"],
+      bio: p["bio"],
+      avatar_url: p["avatar_url"],
+      html_url: p["html_url"] || "https://github.com/#{username}",
+      location: p["location"],
+      public_repos: p["public_repos"] || 0,
+      last_synced_at: now,
+      imported_at: now
+    }
+  end
+
+  defp do_preview(%Profile{} = profile, repos, activities, context, params, tier) do
+    professional = professional_from(params, %{})
+
+    ev = Evidence.extract(profile, repos, activities, [], professional)
+
+    intel =
+      Intel.analyze(
+        profile.login,
+        repos,
+        activities,
+        Map.put(context, "excluded_ids", []),
+        professional
+      )
+
+    ev =
+      ev
+      |> Map.put(:intel, intel)
+      |> Map.put(:live, intel["live"] || %{"live" => false})
+      |> Map.put(:salary_expectation, nil)
+      |> Map.put(:expectation_meta, %{"applied" => false})
+      |> Map.put(:profile_info, %{
+        "login" => profile.login,
+        "name" => profile.name,
+        "url" => profile.html_url,
+        "bio" => profile.bio,
+        "location" => profile.location,
+        "public_repos" => profile.public_repos
+      })
+
+    with {:ok, scenario} <- build_scenario(params, ev) do
+      benchmark = Benchmarks.approved_for(scenario)
+      status = if ev.insufficient?, do: "not_enough_data", else: "ready"
+      now = DateTime.utc_now(:second)
+
+      valuation = %Valuation{
+        github_profile_id: profile.id,
+        status: status,
+        selected_role: scenario.role,
+        seniority: scenario.seniority,
+        region: scenario.region,
+        currency: scenario.currency,
+        engagement_type: scenario.engagement,
+        basis: scenario.basis,
+        evidence_index: if(ev.insufficient?, do: nil, else: ev.index),
+        compensation_min: benchmark && benchmark.min_amount,
+        compensation_max: benchmark && benchmark.max_amount,
+        compensation_median: benchmark && benchmark.median_amount,
+        benchmark_id: benchmark && benchmark.id,
+        benchmark: benchmark,
+        benchmark_as_of: benchmark && benchmark.collected_at,
+        confidence: ev.confidence,
+        confidence_reason: ev.confidence_reason,
+        methodology_version: @methodology_version,
+        generated_at: now,
+        visibility: "private",
+        refresh_enabled: false,
+        excluded_repository_ids: [],
+        summary: build_summary(ev, benchmark, professional),
+        years_experience: professional["years_experience"],
+        role_history: professional["role_history"],
+        certifications: professional["certifications"],
+        portfolio_notes: professional["portfolio_notes"],
+        preferred_work_type: professional["preferred_work_type"]
+      }
+
+      {:ok, %{valuation: valuation, report: Report.build(valuation, tier), tier: tier}}
+    end
+  end
+
   defp build_summary(ev, benchmark, professional) do
-    %{
+    intel = Map.get(ev, :intel) || %{}
+
+    base = %{
       "suggested_roles" => (ev.roles || %{})["roles"] || [],
       "suggested_seniority" => (ev.roles || %{})["seniority"],
       "suggested_seniority_reason" => (ev.roles || %{})["seniority_reason"],
@@ -461,6 +657,12 @@ defmodule Ooll.DeveloperValuation do
         "activity_events" => ev.activity_count
       }
     }
+
+    base
+    |> Map.merge(intel)
+    |> Map.put("profile", Map.get(ev, :profile_info) || %{})
+    |> Map.put("salary_expectation", Map.get(ev, :salary_expectation))
+    |> Map.put("expectation_meta", Map.get(ev, :expectation_meta) || %{"applied" => false})
   end
 
   # ---------------------------------------------------------------- reports and entitlement
@@ -784,6 +986,62 @@ defmodule Ooll.DeveloperValuation do
 
   def public_summary(_), do: nil
 
+  # ---------------------------------------------------------------- salary expectation and queue
+
+  @doc "Current salary expectation for a user, or nil."
+  def get_salary_expectation(%User{} = user), do: SalaryExpectation.for_user(user.id)
+
+  @doc "Saves or replaces the claimed developer's salary expectation."
+  def save_salary_expectation(%User{} = user, attrs) when is_map(attrs) do
+    if claimed_profile(user) == nil do
+      {:error, :no_claimed_profile}
+    else
+      existing = SalaryExpectation.for_user(user.id) || %SalaryExpectation{user_id: user.id}
+      attrs = Map.put(attrs, "user_id", user.id)
+
+      existing
+      |> SalaryExpectation.changeset(attrs)
+      |> Repo.insert_or_update()
+      |> case do
+        {:ok, expectation} -> {:ok, expectation}
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  def delete_salary_expectation(%User{} = user) do
+    case SalaryExpectation.for_user(user.id) do
+      nil -> {:error, :not_found}
+      expectation -> Repo.delete(expectation)
+    end
+  end
+
+  @doc "Queues one valuation run in Oban and returns the job."
+  def enqueue_generate(%User{} = user, params) when is_map(params) do
+    args = %{"user_id" => user.id, "params" => stringify_params(params)}
+
+    try do
+      Ooll.Workers.ValuationEvaluate.new(args) |> Oban.insert()
+    rescue
+      _ -> {:error, :queue_unavailable}
+    catch
+      _, _ -> {:error, :queue_unavailable}
+    end
+  end
+
+  defp stringify_params(params) do
+    Map.new(params, fn {k, v} ->
+      value =
+        cond do
+          is_nil(v) -> ""
+          is_binary(v) -> v
+          true -> to_string(v)
+        end
+
+      {to_string(k), value}
+    end)
+  end
+
   # ---------------------------------------------------------------- internals
 
   defp authorize(%User{} = user, %Valuation{} = valuation) do
@@ -814,6 +1072,8 @@ defmodule Ooll.DeveloperValuation do
       "evidence_index" => ev.index,
       "signals" => Enum.map(ev.signals, fn s -> [s.category, s.signal_key, s.normalized_value] end),
       "professional" => professional,
+      "intel" => intel_hash(Map.get(ev, :intel) || %{}),
+      "salary_expectation" => expectation_hash(Map.get(ev, :salary_expectation)),
       "benchmark" =>
         benchmark &&
           %{
@@ -827,6 +1087,84 @@ defmodule Ooll.DeveloperValuation do
     }
 
     :crypto.hash(:sha256, Jason.encode!(payload)) |> Base.encode16(case: :lower)
+  end
+
+  defp intel_hash(intel) do
+    %{
+      "technical_score" => intel["technical_score"],
+      "own_ratio" => get_in(intel, ["ownership", "own_ratio"]),
+      "classification" => get_in(intel, ["seniority_assessment", "classification"]),
+      "competencies" =>
+        Enum.map(intel["competencies"] || [], fn c -> [c["key"], c["score"], c["confidence"]] end)
+    }
+  end
+
+  defp expectation_hash(nil), do: nil
+
+  defp expectation_hash(expectation) when is_map(expectation) do
+    %{
+      "amount" => expectation["amount"],
+      "currency" => expectation["currency"],
+      "period" => expectation["period"],
+      "employment_type" => expectation["employment_type"],
+      "work_arrangement" => expectation["work_arrangement"]
+    }
+  end
+
+  defp adjust_benchmark(nil, _expectation), do: {nil, %{"applied" => false}}
+
+  defp adjust_benchmark(%Benchmark{} = benchmark, nil), do: {benchmark, %{"applied" => false}}
+
+  defp adjust_benchmark(%Benchmark{} = benchmark, %SalaryExpectation{} = expectation) do
+    if is_integer(expectation.amount) and expectation.amount > 0 and
+         is_integer(benchmark.min_amount) and is_integer(benchmark.max_amount) and
+         expectation.currency == benchmark.currency do
+      target = monthly_amount(expectation.amount, expectation.period)
+      mid = div(benchmark.min_amount + benchmark.max_amount, 2)
+      width = max(benchmark.max_amount - benchmark.min_amount, 1)
+      max_shift = max(div(width, 10), 1)
+      delta = target |> Kernel.-(mid) |> max(-max_shift) |> min(max_shift) |> round()
+      new_min = max(benchmark.min_amount + delta, 1)
+      new_max = max(benchmark.max_amount + delta, new_min + 1)
+      new_median = max((benchmark.median_amount || mid) + delta, 1)
+
+      adjusted = %{benchmark | min_amount: new_min, max_amount: new_max, median_amount: new_median}
+
+      meta = %{
+        "applied" => delta != 0,
+        "self_reported" => true,
+        "target_amount" => target,
+        "target_currency" => expectation.currency,
+        "period" => expectation.period,
+        "shift" => delta,
+        "max_shift" => max_shift,
+        "note" =>
+          "The self-reported salary expectation can move the evidence-based range by at most 10% of the benchmark band. It never replaces the benchmark."
+      }
+
+      {adjusted, meta}
+    else
+      {benchmark, %{"applied" => false, "self_reported" => true}}
+    end
+  end
+
+  defp monthly_amount(amount, "annual") when is_integer(amount), do: div(amount, 12)
+  defp monthly_amount(amount, _), do: amount
+
+  defp expectation_view(nil), do: nil
+
+  defp expectation_view(%SalaryExpectation{} = e) do
+    %{
+      "amount" => e.amount,
+      "currency" => e.currency,
+      "period" => e.period,
+      "employment_type" => e.employment_type,
+      "work_arrangement" => e.work_arrangement,
+      "location_preference" => e.location_preference,
+      "negotiable" => e.negotiable,
+      "is_public" => e.is_public,
+      "self_reported" => true
+    }
   end
 
   defp scenario_map(%Valuation{} = v) do

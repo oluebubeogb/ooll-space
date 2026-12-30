@@ -50,6 +50,8 @@ defmodule OollWeb.Router do
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
       live "/developer-valuation", ValuationLive, :index
+      live "/developer-valuation/compare", CompareLive, :index
+      live "/developer-valuation/compare/:id", CompareLive, :show
 
       live "/new", InputLive.New, :new
       live "/projects/new", ProjectLive.Form, :new
@@ -79,6 +81,7 @@ defmodule OollWeb.Router do
 
     post "/users/update-password", UserSessionController, :update_password
     get "/developer-valuation/export", DeveloperValuationController, :export
+    get "/developer-valuation/export.pdf", DeveloperValuationController, :export_pdf
 
     # Claiming a GitHub-discovered profile. The user must be logged in first;
     # the controller then starts a fresh GitHub OAuth proof for that profile.

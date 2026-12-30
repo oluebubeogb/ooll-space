@@ -51,15 +51,34 @@ defmodule Ooll.GitHub.Client do
   def list_commits(owner, repo, opts \\ []) do
     params =
       %{"per_page" => Keyword.get(opts, :per_page, 20), "page" => Keyword.get(opts, :page, 1)}
-      |> then(fn p ->
-        case Keyword.get(opts, :since) do
-          nil -> p
-          since -> Map.put(p, "since", since)
-        end
-      end)
+      |> put_opt("since", Keyword.get(opts, :since))
+      |> put_opt("author", Keyword.get(opts, :author))
 
     get("/repos/#{URI.encode_www_form(owner)}/#{URI.encode_www_form(repo)}/commits?" <> URI.encode_query(params))
   end
+
+  def search_issues(query, opts \\ []) do
+    params = %{
+      "q" => query,
+      "sort" => Keyword.get(opts, :sort, "updated"),
+      "order" => "desc",
+      "per_page" => Keyword.get(opts, :per_page, 20),
+      "page" => Keyword.get(opts, :page, 1)
+    }
+
+    get("/search/issues?" <> URI.encode_query(params))
+  end
+
+  @doc "Recursive file tree for one repository ref (branch or SHA)."
+  def get_tree(owner, repo, ref) do
+    get(
+      "/repos/#{URI.encode_www_form(owner)}/#{URI.encode_www_form(repo)}/git/trees/" <>
+        URI.encode_www_form(to_string(ref)) <> "?recursive=1"
+    )
+  end
+
+  defp put_opt(params, _key, nil), do: params
+  defp put_opt(params, key, value), do: Map.put(params, key, value)
 
   def search_repos(query, opts \\ []) do
     params = %{

@@ -3,7 +3,7 @@ defmodule Ooll.DeveloperValuation.Feedback do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @types ~w(correction appeal)
+  @types ~w(correction dispute comment appeal)
 
   schema "valuation_feedback" do
     belongs_to :valuation, Ooll.DeveloperValuation.Valuation

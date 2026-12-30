@@ -12,7 +12,7 @@ defmodule OollWeb.PublicValuationLive do
   alias Ooll.DeveloperValuation
   alias Ooll.DeveloperValuation.Entitlements
   alias Ooll.GitHub.Discovery
-  alias OollWeb.ValuationReport
+  alias OollWeb.{ValuationFullReport, ValuationReport}
 
   @default_form %{
     "region" => "worldwide",
@@ -44,7 +44,22 @@ defmodule OollWeb.PublicValuationLive do
   defp load_subject(socket, username) do
     case resolve(username) do
       nil ->
-        assign(socket, not_found: true, mode: :missing)
+        case DeveloperValuation.live_profile(username) do
+          {:ok, profile} ->
+            assign(socket,
+              not_found: false,
+              owner: nil,
+              profile: profile,
+              subject_username: profile.login,
+              mode: :prompt,
+              valuation: nil,
+              report: %{},
+              premium: false
+            )
+
+          _ ->
+            assign(socket, not_found: true, mode: :missing)
+        end
 
       {owner, profile} ->
         socket =
@@ -211,7 +226,7 @@ defmodule OollWeb.PublicValuationLive do
           <section class="card disc-panel" style="margin-top:14px">
             <.hlabel icon="info">Profile not found</.hlabel>
             <p class="t-sm fg2" style="margin-top:8px">
-              No Ooll account or GitHub-discovered profile matches this username.
+              No Ooll account matches this username, and GitHub has no public account with this login.
             </p>
           </section>
         <% else %>
@@ -271,7 +286,7 @@ defmodule OollWeb.PublicValuationLive do
                   </button>
                 </div>
                 <p class="t-xs muted">
-                  Only repository metadata (languages, topics, names and descriptions) is used. The profile README repository and README text are never used.
+                  Ooll fetches fresh public GitHub data for this account when you ask: repositories, languages, topics, file names (tests, CI, database and infrastructure signals) and merged pull requests. The profile README repository and README text are never used. If GitHub is not reachable, stored public metadata is used and the report says so.
                 </p>
               </form>
             </section>
@@ -281,6 +296,7 @@ defmodule OollWeb.PublicValuationLive do
             <ValuationReport.summary r={@report} />
 
             <%= if @premium do %>
+              <ValuationFullReport.report r={@report} />
               <ValuationReport.technical_evidence r={@report} />
               <ValuationReport.portfolio_review r={@report} />
               <ValuationReport.market_comparison r={@report} />

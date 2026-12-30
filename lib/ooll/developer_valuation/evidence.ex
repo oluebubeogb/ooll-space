@@ -303,7 +303,7 @@ defmodule Ooll.DeveloperValuation.Evidence do
         ),
         [
           "The profile README repository (username/username) and README text are excluded from evidence.",
-          "Test suites, CI workflows and code review history are not inspected from stored repository metadata.",
+          "Source inspection covers public file names and selected repositories only. It does not run tests or prove code quality.",
           "Private repositories and private work are not visible and are not penalised.",
           "Live demo pages and deployment status are not verified from public metadata."
         ]
