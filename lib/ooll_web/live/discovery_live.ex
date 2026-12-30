@@ -42,6 +42,7 @@ defmodule OollWeb.DiscoveryLive do
       runs: [],
       recent_published: [],
       profiles: [],
+      conflicts: %{},
       events: [],
       detail: nil,
       settings: Settings.all(),
@@ -90,8 +91,11 @@ defmodule OollWeb.DiscoveryLive do
         )
 
       "profiles" ->
+        profiles = Discovery.list_profiles(a.q, state: a.state_filter, limit: 60)
+
         assign(socket,
-          profiles: Discovery.list_profiles(a.q, state: a.state_filter, limit: 60)
+          profiles: profiles,
+          conflicts: Discovery.conflict_usernames(profiles)
         )
 
       "activity" ->
@@ -906,6 +910,9 @@ defmodule OollWeb.DiscoveryLive do
                 <span :if={p.suppressed_at} class="tag tag-trend">suppressed</span>
                 <span :if={p.claimed_by_user_id && is_nil(p.suppressed_at)} class="tag tag-live">claimed</span>
                 <span :if={is_nil(p.claimed_by_user_id) && is_nil(p.suppressed_at)} class="tag tag-early">unclaimed</span>
+                <span :if={@conflicts[String.downcase(p.login || "")]} class="tag tag-trend">
+                  username conflict: @{@conflicts[String.downcase(p.login || "")]}
+                </span>
                 <span :if={p.sync_status == "error"} class="tag tag-trend">sync failed</span>
               </td>
               <td class="t-xs">{via_label(p.discovered_via)}</td>

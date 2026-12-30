@@ -96,7 +96,7 @@ defmodule Ooll.GitHub.Claims do
           lock: "FOR UPDATE"
       )
 
-    uid = to_string(github_user_id)
+    uid = github_user_id |> to_string() |> String.trim()
 
     cond do
       profile == nil ->
@@ -108,7 +108,7 @@ defmodule Ooll.GitHub.Claims do
       profile.claimed_by_user_id != nil ->
         Repo.rollback(:already_claimed)
 
-      github_user_id == nil or uid != to_string(profile.github_user_id) ->
+      github_user_id == nil or uid == "" or uid != to_string(profile.github_user_id) ->
         Repo.rollback(:mismatch)
 
       true ->

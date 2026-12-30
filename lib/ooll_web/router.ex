@@ -122,6 +122,7 @@ defmodule OollWeb.Router do
       live "/s/:slug/:channel", SpaceLive.Show, :show
       live "/p/:slug", ProjectLive.Show, :show
       live "/u/:username", ProfileLive, :show
+      live "/u/:username/valuation", PublicValuationLive, :show
       live "/terms", LegalLive, :terms
       live "/privacy", LegalLive, :privacy
       live "/valuation/share/:token", ValuationShareLive, :show

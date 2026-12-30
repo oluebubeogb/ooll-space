@@ -42,7 +42,40 @@ defmodule Ooll.Notifications do
     {:ok, n}
   end
 
+  @doc "Notifies every admin once per profile for admin-only GitHub discovery events."
+  def notify_admins_once(kind, data) when is_map(data) do
+    admins =
+      Repo.all(
+        from u in Ooll.Accounts.User,
+          where: u.is_admin == true and is_nil(u.banned_at),
+          select: u.id
+      )
+
+    profile_id = to_string(data["profile_id"] || "")
+
+    Enum.each(admins, fn admin_id ->
+      exists =
+        profile_id != "" and
+          Repo.exists?(
+            from n in Notification,
+              where:
+                n.user_id == ^admin_id and n.kind == ^kind and
+                  fragment("?->>'profile_id' = ?", n.data, ^profile_id)
+          )
+
+      if not exists do
+        notify(admin_id, kind, nil, data)
+      end
+    end)
+
+    :ok
+  end
+
   def url_for("dm", %{"conversation_id" => id}), do: "/messages/#{id}"
+
+  def url_for(k, %{"profile_id" => id})
+      when k in ~w(github_profile_linked github_profile_conflict),
+      do: "/admin/developer-discovery?section=profile&id=#{id}"
 
   def url_for(k, %{"project_slug" => s}) when k in ~w(join_request join_accepted join_declined),
     do: "/p/#{s}"
@@ -110,6 +143,8 @@ defmodule Ooll.Notifications do
       "new_input" -> "#{who} posted an input to #{d["project"]}: #{d["title"]}"
       "space_request" -> "#{who} asked to join #{d["space"]}"
       "verified" -> "You've been verified"
+      "github_profile_linked" -> d["message"] || "A GitHub profile was auto-linked to an account"
+      "github_profile_conflict" -> d["message"] || "A GitHub profile conflicts with an account"
       _ -> "#{who} did something"
     end
   end

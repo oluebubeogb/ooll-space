@@ -75,9 +75,11 @@ defmodule OollWeb.OAuthController do
     sp = get_session(conn, :oauth_session_params)
 
     with {:ok, strategy, config} <- config(provider),
-         {:ok, %{user: info}} <-
+         {:ok, %{user: info} = auth} <-
            strategy.callback(Keyword.put(config, :session_params, sp), params),
          {:ok, user} <- Accounts.login_with_oauth(provider, normalize(provider, info)) do
+      if provider == "github", do: link_github_sign_in(user, info, Map.get(auth, :token))
+
       conn
       |> delete_session(:oauth_session_params)
       |> put_flash(:info, "Welcome, #{user.name}!")
@@ -114,10 +116,10 @@ defmodule OollWeb.OAuthController do
          %Accounts.User{} = user <- user,
          %Ooll.GitHub.ClaimAttempt{} = attempt <- attempt,
          true <- attempt.ooll_user_id == user.id,
-         {:ok, %{token: token}} <-
+         {:ok, %{token: token} = auth} <-
            strategy.callback(Keyword.put(config, :session_params, sp), params),
-         {:ok, gh_user} <- github_user_from_token(token),
-         {:ok, profile} <- Claims.complete_claim(attempt, user, gh_user["id"]) do
+         {:ok, github_user_id} <- github_user_id(auth, token),
+         {:ok, profile} <- Claims.complete_claim(attempt, user, github_user_id) do
       conn
       |> put_flash(
         :info,
@@ -152,14 +154,65 @@ defmodule OollWeb.OAuthController do
     |> redirect(to: ~p"/")
   end
 
-  defp github_user_from_token(token) do
-    access =
-      case token do
-        %{} = map -> map[:access_token] || map["access_token"]
-        _ -> nil
-      end
+  # The OAuth callback already returns the authenticated GitHub user from the
+  # strategy. Read the numeric GitHub ID from it first, and only call the API
+  # with the token when that data is missing.
+  defp github_user_id(auth, token) do
+    user =
+      (is_map(auth) && (Map.get(auth, :user) || Map.get(auth, "user"))) || %{}
 
-    Client.get_authenticated_user(access)
+    id =
+      if is_map(user), do: user["sub"] || user["id"] || user[:sub] || user[:id], else: nil
+
+    cond do
+      id not in [nil, ""] ->
+        {:ok, to_string(id)}
+
+      true ->
+        with access when is_binary(access) and access != "" <- access_token(token),
+             {:ok, %{"id" => fetched}} when fetched not in [nil, ""] <-
+               Client.get_authenticated_user(access) do
+          {:ok, fetched}
+        else
+          _ -> {:error, :github_user_unavailable}
+        end
+    end
+  end
+
+  defp access_token(%{access_token: t}) when is_binary(t), do: t
+  defp access_token(%{"access_token" => t}) when is_binary(t), do: t
+  defp access_token(t) when is_binary(t), do: t
+  defp access_token(_), do: nil
+
+  defp link_github_sign_in(user, info, token) do
+    info = if(info["sub"] in [nil, ""] and info["id"] in [nil, ""], do: fetch_github_info(token) || info, else: info)
+    uid = info["sub"] || info["id"]
+    login = info["login"] || info["preferred_username"] || info["nickname"]
+
+    if uid not in [nil, ""] do
+      try do
+        Ooll.GitHub.AccountLinks.link_on_sign_in(user, to_string(uid), login, info["email"])
+      rescue
+        _ -> :ok
+      catch
+        _, _ -> :ok
+      end
+    end
+
+    :ok
+  end
+
+  defp fetch_github_info(token) do
+    case access_token(token) do
+      nil ->
+        nil
+
+      access ->
+        case Client.get_authenticated_user(access) do
+          {:ok, info} when is_map(info) -> info
+          _ -> nil
+        end
+    end
   end
 
   defp claim_error(:mismatch), do: "That GitHub account does not own this profile."

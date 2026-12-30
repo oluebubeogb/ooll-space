@@ -288,24 +288,7 @@ defmodule Ooll.DeveloperValuation do
     history = history_snapshots(user)
     professional = ev.professional
 
-    summary = %{
-      "missing" => ev.missing,
-      "gaps" => ev.gaps,
-      "strengths" => ev.strengths,
-      "categories" => ev.categories,
-      "languages" => ev.languages,
-      "topics" => ev.topics,
-      "repositories" => ev.repositories,
-      "activity_count" => ev.activity_count,
-      "repository_count" => ev.repository_count,
-      "benchmark_available" => benchmark != nil,
-      "user_supplied" => professional,
-      "limitations" => limitations(),
-      "evidence_counts" => %{
-        "repositories" => ev.repository_count,
-        "activity_events" => ev.activity_count
-      }
-    }
+    summary = build_summary(ev, benchmark, professional)
 
     attrs = %{
       ooll_user_id: user.id,
@@ -380,6 +363,95 @@ defmodule Ooll.DeveloperValuation do
       end)
 
     Repo.insert_all(ValuationEvidence, rows)
+  end
+
+  @doc """
+  Ephemeral, unsaved estimate for a GitHub profile that has no owner valuation
+  yet. Used on the public valuation page, including unclaimed profiles.
+  """
+  def preview(%Profile{} = profile, params \\ %{}) when is_map(params) do
+    if not Entitlements.enabled?() do
+      {:error, :disabled}
+    else
+      with {:ok, scenario} <- build_scenario(params) do
+        professional = professional_from(params, %{})
+
+        repos =
+          Repo.all(
+            from r in Repository,
+              join: pr in Ooll.GitHub.ProfileRepository,
+              on: pr.github_repository_id == r.id,
+              where: pr.github_profile_id == ^profile.id
+          )
+
+        activities =
+          Repo.all(
+            from a in Activity,
+              where: a.github_profile_id == ^profile.id,
+              order_by: [desc: a.source_created_at, desc: a.id],
+              limit: 200
+          )
+
+        ev = Evidence.extract(profile, repos, activities, [], professional)
+        benchmark = Benchmarks.approved_for(scenario)
+        status = if ev.insufficient?, do: "not_enough_data", else: "ready"
+        now = DateTime.utc_now(:second)
+
+        valuation = %Valuation{
+          github_profile_id: profile.id,
+          status: status,
+          selected_role: scenario.role,
+          seniority: scenario.seniority,
+          region: scenario.region,
+          currency: scenario.currency,
+          engagement_type: scenario.engagement,
+          basis: scenario.basis,
+          evidence_index: if(ev.insufficient?, do: nil, else: ev.index),
+          compensation_min: benchmark && benchmark.min_amount,
+          compensation_max: benchmark && benchmark.max_amount,
+          compensation_median: benchmark && benchmark.median_amount,
+          benchmark_id: benchmark && benchmark.id,
+          benchmark: benchmark,
+          benchmark_as_of: benchmark && benchmark.collected_at,
+          confidence: ev.confidence,
+          confidence_reason: ev.confidence_reason,
+          methodology_version: @methodology_version,
+          generated_at: now,
+          visibility: "private",
+          refresh_enabled: false,
+          excluded_repository_ids: [],
+          summary: build_summary(ev, benchmark, professional),
+          years_experience: professional["years_experience"],
+          role_history: professional["role_history"],
+          certifications: professional["certifications"],
+          portfolio_notes: professional["portfolio_notes"],
+          preferred_work_type: professional["preferred_work_type"]
+        }
+
+        {:ok, %{valuation: valuation, report: Report.build(valuation, :free), tier: :free}}
+      end
+    end
+  end
+
+  defp build_summary(ev, benchmark, professional) do
+    %{
+      "missing" => ev.missing,
+      "gaps" => ev.gaps,
+      "strengths" => ev.strengths,
+      "categories" => ev.categories,
+      "languages" => ev.languages,
+      "topics" => ev.topics,
+      "repositories" => ev.repositories,
+      "activity_count" => ev.activity_count,
+      "repository_count" => ev.repository_count,
+      "benchmark_available" => benchmark != nil,
+      "user_supplied" => professional,
+      "limitations" => limitations(),
+      "evidence_counts" => %{
+        "repositories" => ev.repository_count,
+        "activity_events" => ev.activity_count
+      }
+    }
   end
 
   # ---------------------------------------------------------------- reports and entitlement

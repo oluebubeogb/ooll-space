@@ -178,11 +178,8 @@ defmodule OollWeb.ProfileLive do
             <div class="t-sm muted">
               @{@gh.login}{if @gh.location, do: " · #{@gh.location}"}
             </div>
-            <div class="row gap6 mt6" style="flex-wrap:wrap">
-              <span :if={is_nil(@gh.claimed_by_user_id)} class="tag tag-early">
-                Unclaimed · GitHub-discovered
-              </span>
-              <span :if={@gh.claimed_by_user_id} class="tag tag-live">Claimed</span>
+            <div :if={@gh.claimed_by_user_id} class="row gap6 mt6" style="flex-wrap:wrap">
+              <span class="tag tag-live">Claimed</span>
             </div>
           </div>
         </div>
@@ -205,6 +202,9 @@ defmodule OollWeb.ProfileLive do
             class="btn btn-soft"
             href={~p"/u/#{@gh.claimed_by.username}"}
           ><.ico name="user" class="icon-14" /> Ooll profile</a>
+          <.link navigate={~p"/u/#{@gh.login}/valuation"} class="btn btn-soft">
+            <.ico name="chart" class="icon-14" /> Valuation
+          </.link>
         </div>
         <div class="profile-actions">
           <%= if is_nil(@gh.claimed_by_user_id) do %>
@@ -367,6 +367,10 @@ defmodule OollWeb.ProfileLive do
               class="icon-14"
             /> New project</.link>
           <% else %>
+            <.link navigate={~p"/u/#{@user.username}/valuation"} class="btn btn-soft btn-lg"><.ico
+              name="chart"
+              class="icon-14"
+            /> Valuation</.link>
             <.link navigate={~p"/messages/to/#{@user.username}"} class="btn btn-primary btn-lg"><.ico
               name="message"
               class="icon-14"

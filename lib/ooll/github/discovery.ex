@@ -542,6 +542,32 @@ defmodule Ooll.GitHub.Discovery do
   def get_profile_by_github_id(github_user_id),
     do: Repo.get_by(Profile, github_user_id: github_user_id)
 
+  @doc """
+  Returns a map of lowercased GitHub logins that conflict with an existing
+  Ooll username, for unclaimed profiles in the given list.
+  """
+  def conflict_usernames(profiles) when is_list(profiles) do
+    logins =
+      profiles
+      |> Enum.filter(fn p -> is_nil(p.claimed_by_user_id) and is_nil(p.suppressed_at) end)
+      |> Enum.map(fn p -> String.downcase(to_string(p.login || "")) end)
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.uniq()
+
+    if logins == [] do
+      %{}
+    else
+      Repo.all(
+        from u in Ooll.Accounts.User,
+          where: u.username in ^logins,
+          select: {u.username, u.username}
+      )
+      |> Map.new()
+    end
+  end
+
+  def conflict_usernames(_), do: %{}
+
   @doc "A claimed profile owned by this Ooll user, if any."
   def claimed_profile_for_user(user_id) when is_integer(user_id) do
     Repo.one(
@@ -803,7 +829,7 @@ defmodule Ooll.GitHub.Discovery do
       location: truncate(user["location"], 120),
       public_repos: int_or_nil(user["public_repos"]) || 0,
       profile_payload:
-        Map.take(user, ~w(id login type html_url avatar_url public_repos public_gists followers
+        Map.take(user, ~w(id login type email html_url avatar_url public_repos public_gists followers
           following created_at updated_at))
     }
   end
@@ -928,6 +954,12 @@ defmodule Ooll.GitHub.Discovery do
             |> List.wrap()
             |> Enum.reject(&(&1["fork"] == true))
             |> Enum.each(&upsert_repository(profile, &1, now))
+
+            profile =
+              case Ooll.GitHub.AccountLinks.reconcile(profile, email: user["email"]) do
+                {:link, linked, _user, _reason} -> linked
+                _ -> profile
+              end
 
             {:ok, Repo.preload(profile, [:repositories, :claimed_by], force: true)}
 

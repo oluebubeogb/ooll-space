@@ -60,6 +60,7 @@ defmodule OollWeb.NotificationsLive do
 
   defp kind_icon(k) when k in ~w(comment reply), do: "reply"
   defp kind_icon("verified"), do: "shield"
+  defp kind_icon(k) when k in ~w(github_profile_linked github_profile_conflict), do: "gh"
   defp kind_icon(_), do: "bell"
 
   @impl true
