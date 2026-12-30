@@ -49,10 +49,12 @@ defmodule Ooll.DeveloperValuation.LiveSource do
 
         commit_activities = Enum.flat_map(originals, fn repo -> commit_events(repo, login, now) end)
 
-        fork_commits =
-          Enum.reduce(forks, %{}, fn repo, acc ->
-            count = commit_count(repo, login)
-            if count > 0, do: Map.put(acc, repo.full_name, count), else: acc
+        {fork_commits, fork_diffs} =
+          Enum.reduce(forks, {%{}, %{}}, fn repo, {counts, diffs} ->
+            case verified_fork_changes(repo, login) do
+              {c, d} when map_size(c) > 0 -> {Map.merge(counts, c), Map.merge(diffs, d)}
+              _ -> {counts, diffs}
+            end
           end)
 
         contributors =
@@ -84,6 +86,7 @@ defmodule Ooll.DeveloperValuation.LiveSource do
              "prs" => prs,
              "source" => source,
              "fork_commit_counts" => fork_commits,
+             "fork_diffs" => fork_diffs,
              "contributors" => contributors,
              "public_repo_count" => length(repos),
              "readme_repo_count" => length(readme),
@@ -178,10 +181,62 @@ defmodule Ooll.DeveloperValuation.LiveSource do
     }
 
     case call(:get_tree, [repo_owner(repo), repo.name, repo.default_branch || "main"]) do
-      {:ok, %{"tree" => files}} when is_list(files) -> analyze_tree(repo, files)
-      {:ok, list} when is_list(list) -> analyze_tree(repo, list)
+      {:ok, %{"tree" => files}} when is_list(files) -> with_code_samples(repo, analyze_tree(repo, files))
+      {:ok, list} when is_list(list) -> with_code_samples(repo, analyze_tree(repo, list))
       _ -> base
     end
+  end
+
+  defp with_code_samples(%Repository{fork: true}, analysis), do: analysis
+
+  defp with_code_samples(%Repository{} = repo, analysis) do
+    paths = analysis["sample_paths"] || []
+
+    candidates =
+      paths
+      |> Enum.filter(fn p -> code_file?(p) and not test_path?(p) end)
+      |> Enum.take(2)
+
+    if candidates == [] do
+      Map.put(analysis, "code_samples", %{"files_read" => 0, "lines" => 0, "functions" => 0, "paths" => []})
+    else
+      Map.put(analysis, "code_samples", read_code_samples(repo, candidates))
+    end
+  end
+
+  defp read_code_samples(repo, paths) do
+    base = %{"files_read" => 0, "lines" => 0, "functions" => 0, "paths" => []}
+
+    Enum.reduce(paths, base, fn path, acc ->
+      case call(:get_file, [repo_owner(repo), repo.name, path, repo.default_branch || "main"]) do
+        {:ok, %{"content" => content, "encoding" => "base64"}} when is_binary(content) ->
+          case Base.decode64(String.replace(content, ~r/\s/, "")) do
+            {:ok, raw} ->
+              text = String.slice(raw, 0, 20_000)
+              lines = text |> String.split("\n") |> length()
+
+              funcs =
+                Regex.scan(
+                  ~r/^\s*(def|defp|defmodule|class|function|func|fn|export|public|private|interface|struct)\b/m,
+                  text
+                )
+                |> length()
+
+              %{
+                "files_read" => acc["files_read"] + 1,
+                "lines" => acc["lines"] + lines,
+                "functions" => acc["functions"] + funcs,
+                "paths" => acc["paths"] ++ [path]
+              }
+
+            _ ->
+              acc
+          end
+
+        _ ->
+          acc
+      end
+    end)
   end
 
   defp analyze_tree(%Repository{} = repo, files) do
@@ -282,10 +337,60 @@ defmodule Ooll.DeveloperValuation.LiveSource do
 
   # ---------------------------------------------------------------- commits
 
-  defp commit_count(repo, login) do
-    case call(:list_commits, [repo_owner(repo), repo.name, [author: login, per_page: 10]]) do
-      {:ok, list} when is_list(list) -> Enum.count(list, fn c -> is_map(c) and commit_by?(c, login) end)
-      _ -> 0
+  defp code_diff?(path) do
+    path = String.downcase(path)
+    code = Enum.any?(String.split(path, "/"), fn s -> Path.extname(s) in @code_ext end)
+    code and not test_path?(path) and not String.ends_with?(path, ".md")
+  end
+
+  # Fork credit: only commits with changed code files count. Docs-only changes do not count.
+  defp verified_fork_changes(repo, login) do
+    case call(:list_commits, [repo_owner(repo), repo.name, [author: login, per_page: 5]]) do
+      {:ok, list} when is_list(list) ->
+        commits = list |> Enum.filter(fn c -> is_map(c) and commit_by?(c, login) end) |> Enum.take(5)
+
+        Enum.reduce(commits, {%{}, %{}}, fn c, {counts, diffs} ->
+          sha = c["sha"]
+
+          detail =
+            case is_binary(sha) && call(:get_commit, [repo_owner(repo), repo.name, sha]) do
+              {:ok, %{"files" => files}} when is_list(files) -> files
+              _ -> []
+            end
+
+          code =
+            Enum.filter(detail, fn f ->
+              is_map(f) and is_binary(f["filename"]) and code_diff?(f["filename"])
+            end)
+
+          if code != [] do
+            files = length(code)
+
+            lines =
+              Enum.reduce(code, 0, fn f, acc ->
+                acc + (if is_integer(f["additions"]), do: f["additions"], else: 0) +
+                  (if is_integer(f["deletions"]), do: f["deletions"], else: 0)
+              end)
+
+            paths = code |> Enum.map(fn f -> f["filename"] end) |> Enum.take(5)
+            entry = diffs[repo.full_name] || %{"commits" => 0, "files" => 0, "lines" => 0, "paths" => []}
+
+            updated = %{
+              "commits" => entry["commits"] + 1,
+              "files" => entry["files"] + files,
+              "lines" => entry["lines"] + lines,
+              "paths" => Enum.uniq(entry["paths"] ++ paths) |> Enum.take(8)
+            }
+
+            total = entry["commits"] + 1
+            {Map.put(counts, repo.full_name, total), Map.put(diffs, repo.full_name, updated)}
+          else
+            {counts, diffs}
+          end
+        end)
+
+      _ ->
+        {%{}, %{}}
     end
   end
 

@@ -5,7 +5,7 @@ defmodule Ooll.Workers.ValuationEvaluate do
   seniority, salary range and report generation) runs in a background job.
   The LiveView polls the job state and then loads the finished snapshot.
   """
-  use Oban.Worker, queue: :github, max_attempts: 1
+  use Oban.Worker, queue: :github, max_attempts: 3
 
   alias Ooll.Accounts
   alias Ooll.DeveloperValuation

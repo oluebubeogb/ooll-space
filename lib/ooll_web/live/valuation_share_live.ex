@@ -14,7 +14,7 @@ defmodule OollWeb.ValuationShareLive do
   def mount(%{"token" => token}, _session, socket) do
     {:ok,
      socket
-     |> assign(page_title: "Shared developer valuation", found: false, report: %{}, owner: nil, valuation: nil)
+     |> assign(page_title: "Shared developer valuation", found: false, report: %{}, owner: nil, valuation: nil, accepted_at: nil)
      |> load(token)}
   end
 
@@ -25,11 +25,12 @@ defmodule OollWeb.ValuationShareLive do
           found: true,
           report: report.structured_report,
           owner: owner,
-          valuation: valuation
+          valuation: valuation,
+          accepted_at: report.accepted_at
         )
 
       _ ->
-        assign(socket, found: false, report: %{}, owner: nil, valuation: nil)
+        assign(socket, found: false, report: %{}, owner: nil, valuation: nil, accepted_at: nil)
     end
   end
 
@@ -45,8 +46,11 @@ defmodule OollWeb.ValuationShareLive do
               <p class="t-sm muted" style="margin-top:2px">
                 Shared by @{@owner.username} · Developer Market Estimate · methodology v{@report["methodology_version"]}
               </p>
-              <p class="t-xs muted" style="margin-top:2px">
-                This is an independent assessment unless the developer explicitly accepted the report. It is decision support only.
+              <p :if={@accepted_at} class="t-xs" style="margin-top:2px">
+                Accepted by the developer on {Calendar.strftime(@accepted_at, "%d %b %Y")}. It is still decision support only, not a salary offer.
+              </p>
+              <p :if={!@accepted_at} class="t-xs muted" style="margin-top:2px">
+                This is an independent assessment. The developer has not accepted this report. It is decision support only.
               </p>
             </div>
             <span class="tag tag-live">owner-shared link</span>

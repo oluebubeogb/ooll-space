@@ -110,6 +110,7 @@ defmodule OollWeb.ValuationLive do
       tab: tab,
       share_url: socket.assigns.share_url || nil,
       share_active: report_row != nil && Ooll.DeveloperValuation.Report.share_active?(report_row),
+      accepted_at: report_row && report_row.accepted_at,
       scenarios: load_scenarios(user, valuation, plan)
     )
   end
@@ -342,6 +343,25 @@ defmodule OollWeb.ValuationLive do
           {:ok, _report} ->
             {:noreply,
              socket |> assign(share_url: nil) |> load() |> put_flash(:info, "Share link revoked.")}
+
+          {:error, reason} ->
+            {:noreply, put_flash(socket, :error, error_message(reason))}
+        end
+    end
+  end
+
+  def handle_event("accept_report", _params, socket) do
+    case socket.assigns.valuation do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Generate an estimate first.")}
+
+      valuation ->
+        case DeveloperValuation.accept_report(socket.assigns.user, valuation) do
+          {:ok, _report} ->
+            {:noreply,
+             socket
+             |> load()
+             |> put_flash(:info, "Report accepted. Shared links now show that you accepted it.")}
 
           {:error, reason} ->
             {:noreply, put_flash(socket, :error, error_message(reason))}
@@ -1233,6 +1253,17 @@ defmodule OollWeb.ValuationLive do
           >
             <.ico name="trash" class="icon-14" /> Revoke link
           </button>
+          <button
+            :if={!@accepted_at}
+            type="button"
+            class="btn btn-soft"
+            phx-click="accept_report"
+          >
+            <.ico name="check" class="icon-14" /> Accept report
+          </button>
+          <span :if={@accepted_at} class="tag tag-live">
+            accepted {Calendar.strftime(@accepted_at, "%d %b %Y")}
+          </span>
           <a
             href={~p"/developer-valuation/export"}
             target="_blank"

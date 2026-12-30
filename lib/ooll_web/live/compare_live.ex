@@ -132,6 +132,7 @@ defmodule OollWeb.CompareLive do
   defp error_message(:invalid_username), do: "One username is not a valid GitHub login."
   defp error_message(:no_candidates), do: "None of these usernames could be evaluated."
   defp error_message(:disabled), do: "Developer valuation is turned off."
+  defp error_message(:rate_limited), do: "Too many public estimates for this username. Try again in about an hour."
   defp error_message(_), do: "That did not work. Try again."
 
   # ---------------------------------------------------------------- render

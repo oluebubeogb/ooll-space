@@ -23,6 +23,7 @@ defmodule Ooll.DeveloperValuation.Report do
     field :share_token_hash, :string
     field :share_expires_at, :utc_datetime
     field :revoked_at, :utc_datetime
+    field :accepted_at, :utc_datetime
 
     timestamps(type: :utc_datetime)
   end
@@ -36,7 +37,8 @@ defmodule Ooll.DeveloperValuation.Report do
       :structured_report,
       :share_token_hash,
       :share_expires_at,
-      :revoked_at
+      :revoked_at,
+      :accepted_at
     ])
     |> validate_required([:valuation_id, :report_version, :report_kind])
     |> validate_inclusion(:report_kind, ~w(summary premium))
@@ -478,23 +480,82 @@ defmodule Ooll.DeveloperValuation.Report do
   end
 
   def history_rows(history) do
-    Enum.map(history, fn v ->
-      %{
-        "id" => v.id,
-        "generated_at" => iso(v.generated_at),
-        "evidence_index" => v.evidence_index,
-        "confidence" => v.confidence,
-        "status" => v.status,
-        "selected_role" => v.selected_role,
-        "seniority" => v.seniority,
-        "region" => v.region,
-        "currency" => v.currency,
-        "engagement_type" => v.engagement_type,
-        "compensation_min" => v.compensation_min,
-        "compensation_max" => v.compensation_max,
-        "methodology_version" => v.methodology_version
-      }
+    rows =
+      Enum.map(history, fn v ->
+        %{
+          "id" => v.id,
+          "generated_at" => iso(v.generated_at),
+          "evidence_index" => v.evidence_index,
+          "confidence" => v.confidence,
+          "status" => v.status,
+          "selected_role" => v.selected_role,
+          "seniority" => v.seniority,
+          "region" => v.region,
+          "currency" => v.currency,
+          "engagement_type" => v.engagement_type,
+          "compensation_min" => v.compensation_min,
+          "compensation_max" => v.compensation_max,
+          "methodology_version" => v.methodology_version
+        }
+      end)
+
+    rows
+    |> Enum.with_index()
+    |> Enum.map(fn {row, i} ->
+      Map.put(row, "changes", change_text(row, Enum.at(rows, i + 1)))
     end)
+  end
+
+  defp change_text(_row, nil), do: "First recorded snapshot."
+
+  defp change_text(row, older) do
+    parts =
+      [
+        if(is_integer(row["evidence_index"]) and is_integer(older["evidence_index"]) and
+             row["evidence_index"] != older["evidence_index"],
+           do:
+             "Evidence profile changed from #{older["evidence_index"]} to #{row["evidence_index"]}.",
+           else: nil
+         ),
+        if(row["confidence"] != older["confidence"],
+          do: "Confidence changed from #{older["confidence"]} to #{row["confidence"]}.",
+          else: nil
+        ),
+        if(row["status"] != older["status"],
+          do: "Status changed from #{older["status"]} to #{row["status"]}.",
+          else: nil
+        ),
+        salary_change(row, older),
+        if(row["methodology_version"] != older["methodology_version"],
+          do:
+            "Methodology version changed from v#{older["methodology_version"]} to v#{row["methodology_version"]}. Earlier reports were kept as they were.",
+          else: nil
+        ),
+        if({row["selected_role"], row["seniority"], row["region"], row["currency"],
+            row["engagement_type"]} !=
+             {older["selected_role"], older["seniority"], older["region"], older["currency"],
+              older["engagement_type"]},
+           do: "Scenario changed: role, seniority, region, currency or engagement type.",
+           else: nil
+         )
+      ]
+      |> Enum.reject(&is_nil/1)
+
+    case parts do
+      [] -> "No material change from the previous snapshot."
+      _ -> Enum.join(parts, " ")
+    end
+  end
+
+  defp salary_change(row, older) do
+    if is_integer(row["compensation_min"]) and is_integer(row["compensation_max"]) and
+         is_integer(older["compensation_min"]) and is_integer(older["compensation_max"]) and
+         {row["compensation_min"], row["compensation_max"], row["currency"]} !=
+           {older["compensation_min"], older["compensation_max"], older["currency"]} do
+      "Estimated range changed from #{older["currency"]} #{group(older["compensation_min"])}-#{group(older["compensation_max"])} to #{row["currency"]} #{group(row["compensation_min"])}-#{group(row["compensation_max"])}."
+    else
+      nil
+    end
   end
 
   # ---------------------------------------------------------------- helpers

@@ -6,6 +6,7 @@ defmodule Ooll.RateLimit do
     * `:post`     - inputs, comments, messages per user
     * `:react`    - likes/dislikes per user
     * `:upload`   - uploads per user
+    * `:valuation` - public developer valuation estimates per username
   """
   use Hammer, backend: :ets
 
@@ -15,7 +16,8 @@ defmodule Ooll.RateLimit do
     react: {60_000, 120},
     upload: {60_000, 30},
     report: {3_600_000, 20},
-    join: {3_600_000, 30}
+    join: {3_600_000, 30},
+    valuation: {3_600_000, 30}
   }
 
   @doc "Returns :ok or {:error, :rate_limited}."

@@ -143,7 +143,7 @@ defmodule OollWeb.PublicValuationLive do
               mode: :temporary,
               valuation: v,
               report: r,
-              premium: false
+              premium: Map.get(r, "tier") == "premium"
             )
 
           {:error, _} ->

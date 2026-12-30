@@ -21,8 +21,10 @@ defmodule Ooll.DeveloperValuation do
     LiveSource,
     Report,
     SalaryExpectation,
+    SnapshotStore,
     Valuation,
-    ValuationEvidence
+    ValuationEvidence,
+    ValuationShare
   }
 
   @methodology_version "1.2"
@@ -393,6 +395,7 @@ defmodule Ooll.DeveloperValuation do
 
     with {:ok, valuation} <- %Valuation{} |> Valuation.changeset(attrs) |> Repo.insert() do
       insert_evidence(valuation, ev, now)
+      SnapshotStore.store(valuation.id)
       structured = Report.build(valuation, plan, [valuation | history])
 
       {:ok, _report} =
@@ -442,9 +445,11 @@ defmodule Ooll.DeveloperValuation do
     if not Entitlements.enabled?() do
       {:error, :disabled}
     else
-      {effective, repos, activities, context} = preview_source(profile)
+      with :ok <- check_preview_limit(profile.login || "unknown") do
+        {effective, repos, activities, context} = preview_source(profile)
 
-      do_preview(effective, repos, activities, context, params, :free)
+        do_preview(effective, repos, activities, context, params, preview_tier())
+      end
     end
   end
 
@@ -455,10 +460,11 @@ defmodule Ooll.DeveloperValuation do
     else
       username = normalize_username(username)
 
-      with true <- valid_username?(username) || {:error, :invalid_username} do
+      with true <- valid_username?(username) || {:error, :invalid_username},
+           :ok <- check_preview_limit(username) do
         case live_subject(username, source_repos: 2) do
           {:ok, profile, repos, activities, context} ->
-            do_preview(profile, repos, activities, context, params, :free)
+            do_preview(profile, repos, activities, context, params, preview_tier())
 
           {:error, reason} ->
             {:error, reason}
@@ -474,7 +480,8 @@ defmodule Ooll.DeveloperValuation do
     else
       username = normalize_username(username)
 
-      with true <- valid_username?(username) || {:error, :invalid_username} do
+      with true <- valid_username?(username) || {:error, :invalid_username},
+           :ok <- check_preview_limit(username) do
         case live_subject(username, source_repos: 2) do
           {:ok, profile, repos, activities, context} ->
             case do_preview(profile, repos, activities, context, params, :premium) do
@@ -488,6 +495,15 @@ defmodule Ooll.DeveloperValuation do
       end
     end
   end
+
+  # Public estimates fetch live GitHub data. Limit them per username on the server.
+  defp check_preview_limit(username) do
+    Ooll.RateLimit.check(:valuation, String.downcase(to_string(username)))
+  end
+
+  # Everyone gets the full report while the admin switch is off. When the switch
+  # is on, a public estimate is the Free summary only.
+  defp preview_tier, do: if(Entitlements.paywall_enabled?(), do: :free, else: :premium)
 
   @doc "Builds an unsaved profile struct from live GitHub data for a username."
   def live_profile(username) when is_binary(username) do
@@ -835,6 +851,7 @@ defmodule Ooll.DeveloperValuation do
 
   def delete_history(%User{} = user) do
     ids = Repo.all(from v in Valuation, where: v.ooll_user_id == ^user.id, select: v.id)
+    SnapshotStore.delete_for_valuations(ids)
     Repo.delete_all(from r in Report, where: r.valuation_id in ^ids)
     Repo.delete_all(from f in Feedback, where: f.valuation_id in ^ids)
     Repo.delete_all(from e in ValuationEvidence, where: e.valuation_id in ^ids)
@@ -884,8 +901,58 @@ defmodule Ooll.DeveloperValuation do
              revoked_at: nil
            )
            |> Repo.update() do
-        {:ok, updated} -> {:ok, token, updated}
-        {:error, reason} -> {:error, reason}
+        {:ok, updated} ->
+          now = DateTime.utc_now(:second)
+
+          Repo.update_all(
+            from(s in ValuationShare,
+              where: s.report_id == ^updated.id and is_nil(s.revoked_at)
+            ),
+            set: [revoked_at: now, updated_at: now]
+          )
+
+          %ValuationShare{}
+          |> Ecto.Changeset.change(%{
+            valuation_id: valuation.id,
+            report_id: updated.id,
+            owner_user_id: user.id,
+            token_hash: Report.hash_token(token),
+            expires_at: expires
+          })
+          |> Repo.insert()
+
+          {:ok, token, updated}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end
+  end
+
+  @doc "Owner confirms that the report describes them correctly. Shared links then say so."
+  def accept_report(%User{} = user, %Valuation{} = valuation) do
+    with :ok <- authorize(user, valuation) do
+      now = DateTime.utc_now(:second)
+
+      case Repo.get_by(Report, valuation_id: valuation.id) do
+        nil ->
+          {:error, :not_found}
+
+        report ->
+          case report |> Ecto.Changeset.change(accepted_at: now) |> Repo.update() do
+            {:ok, updated} ->
+              Repo.update_all(
+                from(s in ValuationShare,
+                  where: s.report_id == ^updated.id and is_nil(s.accepted_at)
+                ),
+                set: [accepted_at: now, updated_at: now]
+              )
+
+              {:ok, updated}
+
+            other ->
+              other
+          end
       end
     end
   end
@@ -897,13 +964,31 @@ defmodule Ooll.DeveloperValuation do
           {:error, :not_found}
 
         report ->
-          report
-          |> Ecto.Changeset.change(
-            share_token_hash: nil,
-            share_expires_at: nil,
-            revoked_at: DateTime.utc_now(:second)
-          )
-          |> Repo.update()
+          now = DateTime.utc_now(:second)
+
+          result =
+            report
+            |> Ecto.Changeset.change(
+              share_token_hash: nil,
+              share_expires_at: nil,
+              revoked_at: now
+            )
+            |> Repo.update()
+
+          case result do
+            {:ok, updated} ->
+              Repo.update_all(
+                from(s in ValuationShare,
+                  where: s.report_id == ^updated.id and is_nil(s.revoked_at)
+                ),
+                set: [revoked_at: now, updated_at: now]
+              )
+
+              {:ok, updated}
+
+            other ->
+              other
+          end
       end
     end
   end
@@ -937,6 +1022,11 @@ defmodule Ooll.DeveloperValuation do
         owner = Repo.get(User, valuation.ooll_user_id)
 
         if owner != nil and Entitlements.premium?(owner) do
+          Repo.update_all(
+            from(s in ValuationShare, where: s.token_hash == ^hash and is_nil(s.revoked_at)),
+            inc: [view_count: 1]
+          )
+
           {:ok, %{report: report, valuation: valuation, owner: owner}}
         else
           {:error, :not_found}

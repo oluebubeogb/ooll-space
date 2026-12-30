@@ -174,21 +174,11 @@ defmodule Ooll.DeveloperValuation.Intel do
     ownership = ownership(originals, forks, prs, source, context)
 
     comps =
-      score_original(login, originals, ownership, source, live?)
-      |> put_score(
-        "backend_api",
-        score_domain("backend_api", originals, source, context, live?)
-      )
-      |> put_score(
-        "frontend_engineering",
-        score_domain("frontend_engineering", originals, source, context, live?)
-      )
-      |> put_score(
-        "database_engineering",
-        score_domain("database_engineering", originals, source, context, live?)
-      )
-      |> put_score(
-        "system_architecture",
+      [
+        score_original(login, originals, ownership, source, live?),
+        score_domain("backend_api", originals, source, context, live?),
+        score_domain("frontend_engineering", originals, source, context, live?),
+        score_domain("database_engineering", originals, source, context, live?),
         score_domain(
           "system_architecture",
           originals,
@@ -196,14 +186,8 @@ defmodule Ooll.DeveloperValuation.Intel do
           context,
           live?,
           architecture_extra(originals, context)
-        )
-      )
-      |> put_score(
-        "devops_infrastructure",
-        score_domain("devops_infrastructure", originals, source, context, live?)
-      )
-      |> put_score(
-        "security_testing_reliability",
+        ),
+        score_domain("devops_infrastructure", originals, source, context, live?),
         score_domain(
           "security_testing_reliability",
           originals,
@@ -211,12 +195,9 @@ defmodule Ooll.DeveloperValuation.Intel do
           context,
           live?,
           source_flag_extra(originals, source, "tests", "test_files")
-        )
-      )
-      |> put_score(
-        "problem_solving_product",
+        ),
         score_product(originals, activities, prs, source, now, live?)
-      )
+      ]
       |> order_competencies()
 
     technical_score = technical_score(comps)
@@ -271,22 +252,35 @@ defmodule Ooll.DeveloperValuation.Intel do
       end)
 
     fork_counts = context["fork_commit_counts"] || %{}
+    fork_diffs = context["fork_diffs"] || %{}
 
     fork_rows =
       Enum.map(forks, fn r ->
         commits = Map.get(fork_counts, r.full_name, 0)
+        diff = Map.get(fork_diffs, r.full_name, %{})
+        files = diff["files"] || 0
+        lines = diff["lines"] || 0
+        paths = diff["paths"] || []
         credit = if commits > 0, do: min(0.9, 0.25 + commits * 0.15), else: 0.05
+
+        evidence =
+          cond do
+            commits > 0 and lines > 0 ->
+              "Fork with #{commits} code commit(s) by the developer, changing #{files} code file(s) and #{lines} line(s) (added or removed). Verified diff paths: #{Enum.join(Enum.take(paths, 3), ", ")}. Credit for the verified changes only."
+
+            commits > 0 ->
+              "Fork with #{commits} commit(s) by the developer, but no readable code diff was returned: small credit only."
+
+            true ->
+              "Fork with no verified code changes by the developer: near-zero credit. Docs-only or empty fork commits do not count."
+          end
 
         %{
           "repo" => r.full_name,
           "url" => r.html_url,
           "type" => if(commits > 0, do: "fork_delta", else: "fork"),
           "credit" => Float.round(credit * 1.0, 2),
-          "evidence" =>
-            if(commits > 0,
-              do: "Fork with #{commits} commit(s) authored by the developer in the fetched history: credit for the verified changes only.",
-              else: "Fork with no verified changes by the developer: near-zero credit."
-            )
+          "evidence" => evidence
         }
       end)
 
@@ -340,7 +334,7 @@ defmodule Ooll.DeveloperValuation.Intel do
       "contributions" => Enum.take(original_rows ++ fork_rows ++ pr_rows, 24),
       "summary" => summary,
       "note" =>
-        "Forks get credit only for verified changes made by the developer. The profile README repository is excluded. Commit counts are not used as a productivity metric."
+        "Forks get credit only for verified code diffs made by the developer. The profile README repository is excluded. Commit counts are not used as a productivity metric."
     }
   end
 
@@ -359,6 +353,19 @@ defmodule Ooll.DeveloperValuation.Intel do
         src["available"] == true and (src["code_files"] || 0) > 0
       end)
 
+    code_read =
+      Enum.count(originals, fn r ->
+        src = Map.get(source, r.full_name, %{})
+        samples = src["code_samples"] || %{}
+        (samples["files_read"] || 0) > 0 and (samples["lines"] || 0) > 0
+      end)
+
+    functions_found =
+      Enum.reduce(originals, 0, fn r, acc ->
+        src = Map.get(source, r.full_name, %{})
+        acc + ((src["code_samples"] || %{})["functions"] || 0)
+      end)
+
     pr_n = ownership["merged_pr_count"]
     delta = ownership["fork_delta_count"]
 
@@ -373,13 +380,17 @@ defmodule Ooll.DeveloperValuation.Intel do
           {0.1, ratio(delta, 2)}
         ]) || 0
 
-      score = min(100, base + if(verified >= 2, do: 8, else: 0))
+      score = min(100, base + if(verified >= 2, do: 8, else: 0) + if(functions_found > 0, do: 4, else: 0))
 
       evidence =
         [
           "#{code_originals} original public repositor#{if code_originals == 1, do: "y", else: "ies"} (forks, README and documentation-only work excluded).",
           if(verified > 0,
             do: "Source files verified in #{verified} original repositor#{if verified == 1, do: "y", else: "ies"}.",
+            else: nil
+          ),
+          if(code_read > 0,
+            do: "Read source code in #{code_read} repositor#{if code_read == 1, do: "y", else: "ies"} (#{functions_found} function, class or module definitions found).",
             else: nil
           ),
           if(pr_n > 0,
@@ -393,8 +404,8 @@ defmodule Ooll.DeveloperValuation.Intel do
 
       confidence =
         cond do
-          live? and verified >= 2 and (pr_n > 0 or code_originals >= 3) -> "high"
-          live? or verified >= 1 or pr_n > 0 or code_originals >= 2 -> "medium"
+          live? and verified >= 2 and (pr_n > 0 or code_originals >= 3) and code_read > 0 -> "high"
+          live? or verified >= 1 or pr_n > 0 or code_originals >= 2 or code_read > 0 -> "medium"
           true -> "low"
         end
 
@@ -572,8 +583,6 @@ defmodule Ooll.DeveloperValuation.Intel do
       "evidence" => ["Insufficient public evidence"]
     }
   end
-
-  defp put_score(comps, _key, comp), do: [comp | comps]
 
   defp order_competencies(comps) do
     Enum.map(@competencies, fn meta ->

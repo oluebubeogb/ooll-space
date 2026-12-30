@@ -9,7 +9,7 @@ defmodule OollWeb.AdminValuationLive do
   import Ecto.Query
 
   alias Ooll.DeveloperValuation
-  alias Ooll.DeveloperValuation.{Benchmark, Benchmarks, Entitlements, Valuation}
+  alias Ooll.DeveloperValuation.{Benchmark, Benchmarks, Entitlements, Feedback, Valuation}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -22,6 +22,7 @@ defmodule OollWeb.AdminValuationLive do
       options: DeveloperValuation.options(),
       statuses: Benchmark.statuses(),
       rows: recent_valuations(),
+      feedbacks: recent_feedbacks(),
       paywall_enabled: Entitlements.paywall_enabled?(),
       total_valuations: Ooll.Repo.aggregate(Valuation, :count),
       approved_count:
@@ -33,6 +34,15 @@ defmodule OollWeb.AdminValuationLive do
     Ooll.Repo.all(
       from v in Valuation,
         order_by: [desc: v.generated_at, desc: v.id],
+        limit: 50,
+        preload: [:user]
+    )
+  end
+
+  defp recent_feedbacks do
+    Ooll.Repo.all(
+      from f in Feedback,
+        order_by: [desc: f.inserted_at, desc: f.id],
         limit: 50,
         preload: [:user]
     )
@@ -59,6 +69,21 @@ defmodule OollWeb.AdminValuationLive do
           {:ok, _} -> {:noreply, socket |> load() |> put_flash(:info, "Benchmark updated.")}
           {:error, _} -> {:noreply, put_flash(socket, :error, "Could not update the benchmark.")}
         end
+    end
+  end
+
+  def handle_event("feedback_status", %{"id" => id, "status" => status}, socket)
+      when status in ~w(open reviewed rejected) do
+    with {n, _} <- Integer.parse(to_string(id)),
+         %Feedback{} = fb <- Ooll.Repo.get(Feedback, n) do
+      reviewed = if status == "open", do: nil, else: DateTime.utc_now(:second)
+
+      case fb |> Ecto.Changeset.change(status: status, reviewed_at: reviewed) |> Ooll.Repo.update() do
+        {:ok, _} -> {:noreply, socket |> load() |> put_flash(:info, "Feedback updated.")}
+        {:error, _} -> {:noreply, put_flash(socket, :error, "Could not update the feedback.")}
+      end
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Feedback not found.")}
     end
   end
 
@@ -352,6 +377,56 @@ defmodule OollWeb.AdminValuationLive do
             </table>
             <p :if={@benchmarks == []} class="empty">
               No benchmarks yet. Add a sourced, dated benchmark so the engine can show a range.
+            </p>
+          </div>
+        </section>
+
+        <section class="card disc-panel" style="margin-top:12px">
+          <div class="rail-head">
+            <.hlabel icon="flag">Corrections and appeals</.hlabel>
+            <span class="mono t-xs muted">{length(@feedbacks)}</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table disc-table">
+              <thead>
+                <tr>
+                  <th>Developer</th><th>Type</th><th>Message</th><th>Status</th><th>When</th><th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={f <- @feedbacks}>
+                  <td class="semi t-sm">
+                    {if f.user, do: "@" <> f.user.username, else: "deleted user"}
+                  </td>
+                  <td class="t-xs" style="text-transform:capitalize">{f.feedback_type}</td>
+                  <td class="t-xs">{Map.get(f.correction_payload || %{}, "message")}</td>
+                  <td><span class={status_tag(f.status)}>{f.status}</span></td>
+                  <td class="mono t-xs">
+                    {Calendar.strftime(f.inserted_at, "%d %b %Y %H:%M")}
+                  </td>
+                  <td class="row gap6">
+                    <button
+                      type="button"
+                      class="btn btn-soft"
+                      style="height:26px"
+                      phx-click="feedback_status"
+                      phx-value-id={f.id}
+                      phx-value-status="reviewed"
+                    >reviewed</button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost"
+                      style="height:26px"
+                      phx-click="feedback_status"
+                      phx-value-id={f.id}
+                      phx-value-status="rejected"
+                    >reject</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p :if={@feedbacks == []} class="empty">
+              No corrections or appeals yet.
             </p>
           </div>
         </section>

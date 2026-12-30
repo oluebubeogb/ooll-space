@@ -69,6 +69,24 @@ defmodule Ooll.GitHub.Client do
     get("/search/issues?" <> URI.encode_query(params))
   end
 
+  @doc "One commit with its changed files (name, additions, deletions, patch)."
+  def get_commit(owner, repo, sha) do
+    get(
+      "/repos/#{URI.encode_www_form(owner)}/#{URI.encode_www_form(repo)}/commits/" <>
+        URI.encode_www_form(to_string(sha))
+    )
+  end
+
+  @doc "One file in a repository. Returns base64 content from the GitHub contents API."
+  def get_file(owner, repo, path, ref \\ nil) do
+    query = if is_binary(ref) and ref != "", do: "?ref=" <> URI.encode_www_form(ref), else: ""
+
+    get(
+      "/repos/#{URI.encode_www_form(owner)}/#{URI.encode_www_form(repo)}/contents/" <>
+        URI.encode_www_form(path) <> query
+    )
+  end
+
   @doc "Recursive file tree for one repository ref (branch or SHA)."
   def get_tree(owner, repo, ref) do
     get(

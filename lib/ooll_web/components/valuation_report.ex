@@ -263,7 +263,7 @@ defmodule OollWeb.ValuationReport do
       <div class="table-wrap">
         <table class="table disc-table">
           <thead>
-            <tr><th>Date</th><th>Scenario</th><th>Index</th><th>Confidence</th><th>Range</th><th>Method</th></tr>
+            <tr><th>Date</th><th>Scenario</th><th>Index</th><th>Confidence</th><th>Range</th><th>Method</th><th>What changed</th></tr>
           </thead>
           <tbody>
             <tr :for={h <- @rows}>
@@ -275,6 +275,7 @@ defmodule OollWeb.ValuationReport do
                 {if h["compensation_min"] && h["compensation_max"], do: "#{num(h["compensation_min"])}–#{num(h["compensation_max"])} #{h["currency"]}", else: "not available"}
               </td>
               <td class="mono t-xs">v{h["methodology_version"]}</td>
+              <td class="t-xs muted">{h["changes"] || "—"}</td>
             </tr>
           </tbody>
         </table>
