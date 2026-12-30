@@ -28,7 +28,7 @@ defmodule Ooll.DeveloperValuation do
     ValuationShare
   }
 
-  @methodology_version "1.2"
+  @methodology_version "1.3"
   @roles [
     {"Software engineer", "software_engineer"},
     {"Frontend engineer", "frontend_engineer"},
@@ -257,6 +257,10 @@ defmodule Ooll.DeveloperValuation do
 
     expectation = SalaryExpectation.for_user(user.id)
 
+    # The assessed seniority (from Intel) drives the auto seniority pick, so
+    # the salary band matches the seniority shown in the report.
+    ev = Map.put(ev, :intel, intel)
+
     with {:ok, scenario} <- build_scenario(params, ev) do
       benchmark = Benchmarks.approved_for(scenario)
       {adjusted_benchmark, expectation_meta} = adjust_benchmark(benchmark, expectation)
@@ -264,7 +268,6 @@ defmodule Ooll.DeveloperValuation do
 
       ev =
         ev
-        |> Map.put(:intel, intel)
         |> Map.put(:live, intel["live"] || %{"live" => false})
         |> Map.put(:salary_expectation, expectation_view(expectation))
         |> Map.put(:expectation_meta, expectation_meta)
@@ -394,23 +397,35 @@ defmodule Ooll.DeveloperValuation do
       summary: summary
     }
 
-    with {:ok, valuation} <- %Valuation{} |> Valuation.changeset(attrs) |> Repo.insert() do
-      insert_evidence(valuation, ev, now)
-      store_snapshot(valuation.id)
-      structured = Report.build(valuation, plan, [valuation | history])
+    result =
+      Repo.transaction(fn ->
+        case %Valuation{} |> Valuation.changeset(attrs) |> Repo.insert() do
+          {:ok, valuation} ->
+            insert_evidence(valuation, ev, now)
+            store_snapshot(valuation.id)
+            structured = Report.build(valuation, plan, [valuation | history])
 
-      {:ok, _report} =
-        %Report{}
-        |> Report.changeset(%{
-          valuation_id: valuation.id,
-          report_version: 1,
-          report_kind: if(plan == :premium, do: "premium", else: "summary"),
-          structured_report: structured
-        })
-        |> Repo.insert()
+            case %Report{}
+                 |> Report.changeset(%{
+                   valuation_id: valuation.id,
+                   report_version: 1,
+                   report_kind: if(plan == :premium, do: "premium", else: "summary"),
+                   structured_report: structured
+                 })
+                 |> Repo.insert() do
+              {:ok, _report} ->
+                Repo.get!(Valuation, valuation.id) |> Repo.preload([:evidence, :benchmark, :reports])
 
-      {:ok, Repo.get!(Valuation, valuation.id) |> Repo.preload([:evidence, :benchmark, :reports])}
-    end
+              {:error, reason} ->
+                Repo.rollback(reason)
+            end
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+        end
+      end)
+
+    result
   end
 
   # The normalized records are an auxiliary index. A failure here must never
@@ -447,8 +462,7 @@ defmodule Ooll.DeveloperValuation do
           observed_at: s.observed_at,
           confidence: s.confidence,
           evidence_payload: s.evidence_payload,
-          inserted_at: now,
-          updated_at: now
+          inserted_at: now
         }
       end)
 
@@ -1297,7 +1311,20 @@ defmodule Ooll.DeveloperValuation do
         _ -> "software_engineer"
       end
 
-    suggested_seniority = inference["seniority"] || "mid"
+    intel = Map.get(ev || %{}, :intel) || %{}
+
+    assessed_seniority =
+      case get_in(intel, ["seniority_assessment", "key"]) do
+        key when is_binary(key) -> key
+        _ -> nil
+      end
+
+    suggested_seniority =
+      if assessed_seniority in values(@seniorities) do
+        assessed_seniority
+      else
+        inference["seniority"] || "mid"
+      end
 
     with {:ok, role} <- pick_role(get(params, :role), suggested_role),
          {:ok, seniority} <- pick_seniority(get(params, :seniority), suggested_seniority),
