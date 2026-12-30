@@ -97,6 +97,13 @@ defmodule Ooll.DeveloperValuation.Compare do
     )
   end
 
+  def delete_comparison(user, id) do
+    case get_comparison(user, id) do
+      {:ok, comparison} -> Repo.delete(comparison)
+      _ -> {:error, :not_found}
+    end
+  end
+
   def get_comparison(user, id) when is_binary(id) do
     case Integer.parse(id) do
       {n, _} -> get_comparison(user, n)

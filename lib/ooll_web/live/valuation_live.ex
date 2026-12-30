@@ -584,9 +584,6 @@ defmodule OollWeb.ValuationLive do
                 <summary>
                   Advanced options (optional)
                 </summary>
-                <p class="t-xs muted">
-                  Roles and seniority are detected from your repository metadata by default. Override them here if you want another scenario. Profile README files are never used.
-                </p>
                 <div class="val-grid val-grid-2">
                   <.val_select
                     id="v-role"
@@ -667,9 +664,6 @@ defmodule OollWeb.ValuationLive do
                     >{@form["portfolio_notes"]}</textarea>
                   </div>
                 </div>
-                <p class="t-xs muted">
-                  Professional context fields are user-supplied. They are labelled user-supplied evidence and are kept separate from GitHub evidence and benchmark data.
-                </p>
               </details>
 
               <div class="row gap8" style="flex-wrap:wrap;margin-top:10px">

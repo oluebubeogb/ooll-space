@@ -18,7 +18,7 @@ defmodule Ooll.DeveloperValuation.Pdf do
       report
       |> report_lines(opts)
       |> Enum.flat_map(fn
-        {:space} -> [:space]
+        {:space} -> [{:space}]
         {style, size, text} -> wrap(text, style, size)
       end)
 
@@ -367,6 +367,7 @@ defmodule Ooll.DeveloperValuation.Pdf do
         {style, size, text} =
           case line do
             {:space} -> {:text, 10, ""}
+            :space -> {:text, 10, ""}
             other -> other
           end
 

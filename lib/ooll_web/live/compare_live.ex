@@ -104,6 +104,24 @@ defmodule OollWeb.CompareLive do
     end
   end
 
+  def handle_event("delete_comparison", %{"id" => id}, socket) do
+    user = socket.assigns.user
+
+    case Compare.delete_comparison(user, id) do
+      {:ok, deleted} ->
+        {:noreply,
+         socket
+         |> assign(
+           recent: Compare.list_comparisons(user),
+           comparison_id: if(socket.assigns.comparison_id == deleted.id, do: nil, else: socket.assigns.comparison_id)
+         )
+         |> put_flash(:info, "Saved comparison deleted.")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That saved comparison was not found.")}
+    end
+  end
+
   def handle_event("save_note", %{"username" => username, "note" => note}, socket) do
     case Compare.save_note(socket.assigns.user, username, note) do
       {:ok, _} ->
@@ -201,9 +219,6 @@ defmodule OollWeb.CompareLive do
               <button type="submit" class="btn btn-primary" phx-disable-with="Comparing…">
                 <.ico name="chart" class="icon-14" /> Compare
               </button>
-              <span class="t-xs muted" style="align-self:center">
-                Live public GitHub data is fetched for each username when reachable. Missing evidence is marked, never invented.
-              </span>
             </div>
           </form>
         </section>
@@ -212,13 +227,8 @@ defmodule OollWeb.CompareLive do
           <section class="card disc-panel" style="margin-top:12px">
             <.hlabel icon="info">No comparison yet</.hlabel>
             <p class="t-sm fg2" style="margin-top:8px">
-              Enter two or more GitHub usernames and select "Compare". Ooll uses fresh public GitHub data when
-              available and falls back to stored metadata when it is not. Each report is an independent
-              assessment and a separate dated calculation.
+              Enter 2 to 5 public GitHub usernames and select "Compare".
             </p>
-            <ul class="val-list" style="margin-top:8px">
-              <li :for={l <- DeveloperValuation.limitations()}>{l}</li>
-            </ul>
           </section>
         <% else %>
           <% rows = @result["developers"] || [] %>
@@ -368,11 +378,23 @@ defmodule OollWeb.CompareLive do
             <span class="mono t-xs muted">{length(@recent)}</span>
           </div>
           <ul class="val-list" style="margin-top:8px">
-            <li :for={c <- @recent}>
-              <.link navigate={~p"/developer-valuation/compare/#{c.id}"} class="semi">
-                {Enum.join(c.usernames, ", ")}
-              </.link>
-              <span class="muted"> · {Calendar.strftime(c.inserted_at, "%d %b %Y %H:%M")} UTC</span>
+            <li :for={c <- @recent} class="row between" style="gap:8px;align-items:center">
+              <span>
+                <.link navigate={~p"/developer-valuation/compare/#{c.id}"} class="semi">
+                  {Enum.join(c.usernames, ", ")}
+                </.link>
+                <span class="muted"> · {Calendar.strftime(c.inserted_at, "%d %b %Y %H:%M")} UTC</span>
+              </span>
+              <button
+                type="button"
+                class="btn btn-ghost"
+                style="height:26px"
+                phx-click="delete_comparison"
+                phx-value-id={c.id}
+                data-confirm="Delete this saved comparison?"
+              >
+                <.ico name="trash" class="icon-14" /> Delete
+              </button>
             </li>
           </ul>
         </section>
