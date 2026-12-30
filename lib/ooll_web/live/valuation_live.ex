@@ -11,6 +11,7 @@ defmodule OollWeb.ValuationLive do
   alias Ooll.DeveloperValuation
   alias Ooll.DeveloperValuation.{Entitlements, SalaryExpectation}
   alias OollWeb.{ValuationFullReport, ValuationReport}
+  require Logger
 
   @default_form %{
     "role" => "auto",
@@ -158,32 +159,35 @@ defmodule OollWeb.ValuationLive do
 
   def handle_event("calculate", %{"valuation" => params}, socket) do
     form = Map.merge(socket.assigns.form, params)
+    user = socket.assigns.user
+    force? = socket.assigns.valuation != nil
 
-    case DeveloperValuation.enqueue_generate(socket.assigns.user, form) do
-      {:ok, job} ->
-        Process.send_after(self(), :valuation_job, 1200)
+    result =
+      try do
+        DeveloperValuation.generate(user, form, force: force?)
+      rescue
+        error ->
+          Logger.error(
+            "Valuation calculate failed: " <> Exception.format(:error, error, __STACKTRACE__)
+          )
 
+          {:error, :calculate_failed}
+      catch
+        kind, reason ->
+          Logger.error("Valuation calculate failed: #{inspect({kind, reason})}")
+          {:error, :calculate_failed}
+      end
+
+    case result do
+      {:ok, _valuation} ->
         {:noreply,
-         assign(socket,
-           form: form,
-           calculating: true,
-           job_id: job.id,
-           share_url: nil,
-           tab: "overview"
-         )}
+         socket
+         |> assign(form: form, share_url: nil, tab: "overview", calculating: false, job_id: nil)
+         |> load()
+         |> put_flash(:info, if(force?, do: "Estimate recalculated.", else: "Estimate ready."))}
 
-      _ ->
-        case DeveloperValuation.generate(socket.assigns.user, form) do
-          {:ok, _valuation} ->
-            {:noreply,
-             socket
-             |> assign(form: form, share_url: nil, tab: "overview", calculating: false)
-             |> load()
-             |> put_flash(:info, "Estimate ready.")}
-
-          {:error, reason} ->
-            {:noreply, socket |> assign(form: form) |> put_flash(:error, error_message(reason))}
-        end
+      {:error, reason} ->
+        {:noreply, socket |> assign(form: form, calculating: false) |> put_flash(:error, error_message(reason))}
     end
   end
 
@@ -206,7 +210,21 @@ defmodule OollWeb.ValuationLive do
   end
 
   def handle_event("refresh", _params, socket) do
-    case DeveloperValuation.refresh(socket.assigns.user) do
+    result =
+      try do
+        DeveloperValuation.refresh(socket.assigns.user)
+      rescue
+        error ->
+          Logger.error(
+            "Valuation refresh failed: " <> Exception.format(:error, error, __STACKTRACE__)
+          )
+
+          {:error, :calculate_failed}
+      catch
+        _, _ -> {:error, :calculate_failed}
+      end
+
+    case result do
       {:ok, _valuation} ->
         {:noreply,
          socket
@@ -413,6 +431,7 @@ defmodule OollWeb.ValuationLive do
   defp error_message(:no_valuation), do: "Generate an estimate first."
   defp error_message(:refresh_disabled), do: "Refresh is turned off. Turn it on in Controls first."
   defp error_message(:disabled), do: "Developer valuation is turned off."
+  defp error_message(:calculate_failed), do: "The calculation failed. Try again in a minute."
   defp error_message(:empty), do: "Write a short message first."
 
   defp error_message({:rate_limited, %DateTime{} = retry_at}),

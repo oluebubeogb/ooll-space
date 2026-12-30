@@ -154,7 +154,7 @@ defmodule Ooll.DeveloperValuation.Compare do
   # ---------------------------------------------------------------- rows
 
   defp row(username, %{report: report}) do
-    r = report.structured_report || %{}
+    r = structured(report)
     comps = get_in(r, ["competency_scores", "competencies"]) || []
 
     %{
@@ -194,6 +194,12 @@ defmodule Ooll.DeveloperValuation.Compare do
       "live" => get_in(r, ["evidence_methodology", "live", "live"]) == true
     }
   end
+
+  # evaluate_username returns the built report map itself, while a stored
+  # report row holds the map in "structured_report". Accept both shapes.
+  defp structured(%{structured_report: report}) when is_map(report), do: report
+  defp structured(report) when is_map(report), do: report
+  defp structured(_), do: %{}
 
   defp role_fit(comps) do
     score = fn key -> comps |> Enum.find(fn c -> c["key"] == key end) |> case do

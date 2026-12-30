@@ -6,6 +6,7 @@ defmodule Ooll.DeveloperValuation do
   and never calls GitHub.
   """
   import Ecto.Query
+  require Logger
 
   alias Ooll.Accounts.User
   alias Ooll.Repo
@@ -395,7 +396,7 @@ defmodule Ooll.DeveloperValuation do
 
     with {:ok, valuation} <- %Valuation{} |> Valuation.changeset(attrs) |> Repo.insert() do
       insert_evidence(valuation, ev, now)
-      SnapshotStore.store(valuation.id)
+      store_snapshot(valuation.id)
       structured = Report.build(valuation, plan, [valuation | history])
 
       {:ok, _report} =
@@ -410,6 +411,24 @@ defmodule Ooll.DeveloperValuation do
 
       {:ok, Repo.get!(Valuation, valuation.id) |> Repo.preload([:evidence, :benchmark, :reports])}
     end
+  end
+
+  # The normalized records are an auxiliary index. A failure here must never
+  # block a valuation run; the JSON summary on the snapshot stays the source.
+  defp store_snapshot(valuation_id) do
+    SnapshotStore.store(valuation_id)
+  rescue
+    error ->
+      Logger.error(
+        "Valuation snapshot store failed for ##{valuation_id}: " <>
+          Exception.format(:error, error, __STACKTRACE__)
+      )
+
+      :ok
+  catch
+    kind, reason ->
+      Logger.error("Valuation snapshot store failed for ##{valuation_id}: #{inspect({kind, reason})}")
+      :ok
   end
 
   defp insert_evidence(_valuation, %{signals: []}, _now), do: :ok
