@@ -21,17 +21,12 @@ defmodule OollWeb.ValuationReport do
         <.hlabel icon="wallet">Market compensation estimate</.hlabel>
         <%= if @r["compensation"]["available"] do %>
           <div class="val-range">
-            {num(@r["compensation"]["min"])}–{num(@r["compensation"]["max"])}
+            {short_money(@r["compensation"]["min"])}–{short_money(@r["compensation"]["max"])}
             <span class="val-cur">{@r["compensation"]["currency"]}</span>
           </div>
           <div class="t-sm muted">
             {String.capitalize(@r["compensation"]["basis"])} per month · {@r["compensation"]["engagement_type"]} · median
-            {num(@r["compensation"]["median"])} {@r["compensation"]["currency"]}
-          </div>
-          <div class="t-xs muted" style="margin-top:6px">
-            Source: {@r["compensation"]["source_name"]} · dated
-            {fmt_date(@r["compensation"]["benchmark_as_of"])} · sample
-            {num(@r["compensation"]["sample_size"])}
+            {short_money(@r["compensation"]["median"])} {@r["compensation"]["currency"]}
           </div>
         <% else %>
           <div class="val-withheld">

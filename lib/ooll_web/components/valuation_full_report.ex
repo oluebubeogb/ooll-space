@@ -104,7 +104,6 @@ defmodule OollWeb.ValuationFullReport do
         </div>
         <p class="t-sm muted" style="margin-top:8px">
           Overall technical score: <b>{get_in(@r, ["competency_scores", "technical_score"]) || "Not available"}/100</b>.
-          {get_in(@r, ["competency_scores", "weights_note"])}
         </p>
         <div class="table-wrap" style="margin-top:8px">
           <table class="table disc-table">

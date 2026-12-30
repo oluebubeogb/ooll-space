@@ -183,6 +183,8 @@ defmodule OollWeb.Icons do
       ~S|<path d="m12 3.5 2.3 4.7 5.2.8-3.8 3.6.9 5.2L12 15.6 7.4 17.8l.9-5.2-3.8-3.6 5.2-.8L12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>|,
     "table" =>
       ~S|<rect x="3.5" y="5" width="17" height="14" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 10h17M3.5 15h17M10 10v9M16 10v9" fill="none" stroke="currentColor" stroke-width="1.5"/>|,
+    "target" =>
+      ~S|<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>|,
     "tag" =>
       ~S|<path d="M12 3.5 20.2 11.7a2 2 0 0 1 0 2.8l-6.7 6.7a2 2 0 0 1-2.8 0L2.8 13.5V6A2.5 2.5 0 0 1 5.3 3.5H12Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/>|,
     "user" =>

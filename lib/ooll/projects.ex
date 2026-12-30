@@ -502,7 +502,7 @@ defmodule Ooll.Projects do
   "q" (search), "sort" (trending|new|most_inputs).
   """
   def discover(filters, offset \\ 0, limit \\ 12) do
-    q = from(p in Project, where: is_nil(p.hidden_at), select: p.id)
+    q = from(p in Project, where: is_nil(p.hidden_at))
 
     q =
       case filters["genre"] do
@@ -572,20 +572,108 @@ defmodule Ooll.Projects do
           ),
         else: q
 
-    q =
-      case filters["q"] do
-        s when s in [nil, ""] -> q
-        s -> where(q, [p], fragment("? @@ websearch_to_tsquery('english', ?)", p.search, ^s))
-      end
+    # Smart search: each word matches part of a word (fashi -> fashion) and
+    # any word may match. It reads the project, its genre and stage, the owner
+    # profile and the project posts (inputs). Items that match more words rank
+    # first.
+    tokens = search_tokens(filters["q"])
 
-    q =
-      case filters["sort"] do
-        "new" -> order_by(q, [p], desc: p.inserted_at, desc: p.id)
-        "most_inputs" -> order_by(q, [p], desc: p.inputs_count, desc: p.id)
-        _ -> order_by(q, [p], desc: p.hot, desc: p.id)
-      end
+    if tokens == [] do
+      q
+      |> apply_discover_sort(filters["sort"])
+      |> select([p], p.id)
+      |> offset(^offset)
+      |> limit(^limit)
+      |> Repo.all()
+    else
+      rows =
+        Repo.all(
+          from p in q,
+            join: u in User,
+            on: u.id == p.owner_id,
+            where:
+              fragment(
+                "EXISTS (SELECT 1 FROM unnest(?::text[]) AS t WHERE concat_ws(' ', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, array_to_string(?, ' '), array_to_string(?, ' '), " <>
+                  "coalesce((SELECT string_agg(g.name || ' ' || g.slug, ' ') FROM project_genres pg JOIN genres g ON g.id = pg.genre_id WHERE pg.project_id = ?), ''), " <>
+                  "coalesce((SELECT string_agg(r.title || ' ' || coalesce(r.detail, ''), ' ') FROM project_roles r WHERE r.project_id = ?), ''), " <>
+                  "coalesce((SELECT string_agg(i.title || ' ' || coalesce(i.body, ''), ' ') FROM inputs i WHERE i.project_id = ? AND i.hidden_at IS NULL), '')) ILIKE '%' || t || '%')",
+                ^tokens,
+                p.title,
+                p.pitch,
+                p.description,
+                p.stage,
+                p.slug,
+                p.location,
+                p.country,
+                p.version_tag,
+                u.name,
+                u.username,
+                u.headline,
+                u.bio,
+                u.location,
+                u.skills,
+                u.roles,
+                p.id,
+                p.id,
+                p.id
+              ),
+            order_by: [desc: p.hot, desc: p.id],
+            limit: 300,
+            select:
+              {p.id,
+               fragment(
+                 "concat_ws(' ', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, array_to_string(?, ' '), array_to_string(?, ' '), " <>
+                   "coalesce((SELECT string_agg(g.name || ' ' || g.slug, ' ') FROM project_genres pg JOIN genres g ON g.id = pg.genre_id WHERE pg.project_id = ?), ''), " <>
+                   "coalesce((SELECT string_agg(r.title || ' ' || coalesce(r.detail, ''), ' ') FROM project_roles r WHERE r.project_id = ?), ''), " <>
+                   "coalesce((SELECT string_agg(i.title || ' ' || coalesce(i.body, ''), ' ') FROM inputs i WHERE i.project_id = ? AND i.hidden_at IS NULL), ''))",
+                 p.title,
+                 p.pitch,
+                 p.description,
+                 p.stage,
+                 p.slug,
+                 p.location,
+                 p.country,
+                 p.version_tag,
+                 u.name,
+                 u.username,
+                 u.headline,
+                 u.bio,
+                 u.location,
+                 u.skills,
+                 u.roles,
+                 p.id,
+                 p.id,
+                 p.id
+               )}
+        )
 
-    q |> offset(^offset) |> limit(^limit) |> Repo.all()
+      rows
+      |> Enum.sort_by(fn {_id, text} -> -token_hits(text, tokens) end)
+      |> Enum.map(fn {id, _text} -> id end)
+      |> Enum.slice(offset, limit)
+    end
+  end
+
+  defp apply_discover_sort(q, "new"), do: order_by(q, [p], desc: p.inserted_at, desc: p.id)
+  defp apply_discover_sort(q, "most_inputs"), do: order_by(q, [p], desc: p.inputs_count, desc: p.id)
+  defp apply_discover_sort(q, _), do: order_by(q, [p], desc: p.hot, desc: p.id)
+
+  defp search_tokens(term) when is_binary(term) do
+    term
+    |> String.downcase()
+    |> String.split(~r/[^\p{L}\p{N}]+/u, trim: true)
+    |> Enum.filter(&(String.length(&1) >= 2))
+    |> Enum.map(&String.replace(&1, ~r/[%_\\]/, ""))
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.uniq()
+    |> Enum.take(8)
+  end
+
+  defp search_tokens(_), do: []
+
+  defp token_hits(text, tokens) do
+    down = String.downcase(text || "")
+    Enum.count(tokens, fn token -> String.contains?(down, token) end)
   end
 
   def countries do

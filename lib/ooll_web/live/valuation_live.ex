@@ -505,9 +505,6 @@ defmodule OollWeb.ValuationLive do
               <.ico name="back" class="icon-12" /> Profile
             </.link>
             <.hlabel icon="chart" tag="h1" class="disc-title">Developer valuation</.hlabel>
-            <p class="t-sm muted" style="margin-top:2px">
-              Developer Market Estimate: an estimate from public portfolio evidence and dated market benchmarks. It is not a salary offer, a skill test or a measure of human worth.
-            </p>
           </div>
           <div class="row gap6" style="flex-wrap:wrap;align-items:center">
             <span class={["tag", @premium && "tag-live"]}>
@@ -566,9 +563,6 @@ defmodule OollWeb.ValuationLive do
               <span class="t-xs muted mono">@{@profile.login}</span>
             </div>
             <form id="valuation-form" phx-change="change" phx-submit="calculate" class="val-form">
-              <p class="t-sm fg2">
-                Pick your region and currency, then select "Get my valuation". Ooll reads your public repositories to suggest likely roles and seniority, then shows the market estimate.
-              </p>
               <div class="val-grid val-grid-2">
                 <.val_select
                   id="v-region"
@@ -695,13 +689,7 @@ defmodule OollWeb.ValuationLive do
                 >
                   <.ico name="history" class="icon-14" /> Refresh estimate
                 </button>
-                <span :if={@valuation} class="t-xs muted" style="align-self:center">
-                  Refresh limits: Free every {Entitlements.free_refresh_hours()}h, Premium every {Entitlements.premium_refresh_hours()}h.
-                </span>
               </div>
-              <p class="t-xs muted" style="margin-top:8px">
-                Nothing is generated until you ask for it. You can hide, correct, exclude repositories, disable refresh or delete the history at any time.
-              </p>
             </form>
           </section>
 
@@ -783,8 +771,8 @@ defmodule OollWeb.ValuationLive do
             <div class="semi">
               v{@valuation.methodology_version} · generated {Calendar.strftime(
                 @valuation.generated_at,
-                "%d %b %Y"
-              )}
+                "%d %b %Y, %H:%M"
+              )} UTC
             </div>
           </div>
           <div>

@@ -67,6 +67,7 @@ defmodule Ooll.DeveloperValuation.MarketData do
     "software_engineer" => 1.0,
     "frontend_engineer" => 0.95,
     "backend_engineer" => 1.0,
+    "fullstack_engineer" => 1.0,
     "mobile_engineer" => 1.02,
     "data_engineer" => 1.05,
     "ml_engineer" => 1.12,

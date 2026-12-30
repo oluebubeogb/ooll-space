@@ -54,6 +54,21 @@ defmodule OollWeb.Format do
 
   def num(n), do: to_string(n)
 
+  @doc "Compact money text: 350000 -> 350k, 1700000 -> 1.7m."
+  def short_money(n) when is_integer(n) and n >= 1_000_000 do
+    m = n / 1_000_000
+
+    if m == Float.round(m), do: "#{trunc(m)}m", else: "#{Float.round(m, 1)}m"
+  end
+
+  def short_money(n) when is_integer(n) and n >= 1_000 do
+    k = n / 1_000
+
+    if k == Float.round(k), do: "#{trunc(k)}k", else: "#{Float.round(k, 1)}k"
+  end
+
+  def short_money(n), do: to_string(n)
+
   def initials(text) when is_binary(text) do
     words = String.split(text, ~r/[\s\-_]+/, trim: true)
 

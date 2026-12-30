@@ -10,6 +10,7 @@ defmodule Ooll.DeveloperValuation.RoleInference do
     "software_engineer" => "Software engineer",
     "frontend_engineer" => "Frontend engineer",
     "backend_engineer" => "Backend engineer",
+    "fullstack_engineer" => "Fullstack engineer",
     "mobile_engineer" => "Mobile engineer",
     "data_engineer" => "Data engineer",
     "ml_engineer" => "Machine learning engineer",
@@ -111,6 +112,27 @@ defmodule Ooll.DeveloperValuation.RoleInference do
     }
   }
 
+  # Signals used to explain a fullstack match. The fullstack score itself is
+  # computed from the frontend and backend scores together.
+  @fullstack_signal %{
+    languages: ~w(elixir go python java ruby php rust scala c# javascript typescript html css scss sass vue svelte astro),
+    topics:
+      ~w(api rest graphql phoenix rails django flask express postgres postgresql mysql mongodb microservices grpc backend server react vue angular svelte nextjs nuxt tailwind css frontend ui ux-design web-app),
+    keywords: [
+      "fullstack",
+      "full-stack",
+      "full stack",
+      "backend",
+      "api",
+      "frontend",
+      "react",
+      "next.js",
+      "vue",
+      "dashboard",
+      "web app"
+    ]
+  }
+
   def role_labels, do: @role_labels
 
   @doc """
@@ -125,11 +147,24 @@ defmodule Ooll.DeveloperValuation.RoleInference do
     topic_counts = repos |> Enum.flat_map(fn r -> List.wrap(r.topics) end) |> Enum.frequencies()
     repo_texts = Enum.map(repos, &repo_text/1)
 
+    frontend = score_role(@signals["frontend_engineer"], lang_counts, topic_counts, repo_texts)
+    backend = score_role(@signals["backend_engineer"], lang_counts, topic_counts, repo_texts)
+
+    # Fullstack needs both frontend and backend signals. It ranks above each
+    # side when both are strong.
+    fullstack =
+      if frontend > 0 and backend > 0 do
+        (frontend + backend) * 0.65
+      else
+        0.0
+      end
+
     scored =
-      @signals
-      |> Enum.map(fn {role, sig} ->
-        {role, score_role(sig, lang_counts, topic_counts, repo_texts)}
-      end)
+      (@signals
+       |> Enum.map(fn {role, sig} ->
+         {role, score_role(sig, lang_counts, topic_counts, repo_texts)}
+       end)
+       |> Kernel.++([{"fullstack_engineer", fullstack}]))
       |> Enum.filter(fn {_role, score} -> score > 0 end)
       |> Enum.sort_by(fn {role, score} -> {-score, role} end)
 
@@ -201,7 +236,7 @@ defmodule Ooll.DeveloperValuation.RoleInference do
   end
 
   defp reasons(role, lang_counts, topic_counts) do
-    sig = Map.get(@signals, role, %{})
+    sig = if role == "fullstack_engineer", do: @fullstack_signal, else: Map.get(@signals, role, %{})
 
     langs =
       sig

@@ -22,11 +22,7 @@ defmodule OollWeb.GenreLive.Index do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} nav={@nav} active="genres">
       <div class="page-lead">
-        <div class="path-mono">genres</div>
         <.hlabel icon="hash" tag="h1">Genres</.hlabel>
-        <p>
-          Nobody picks a genre here. They're inferred from each pitch, its inputs and the discussion around it, and they shift as a project grows.
-        </p>
       </div>
       <div class="genre-grid">
         <.link :for={g <- @genres} navigate={~p"/g/#{g.slug}"} class="card genre-card">

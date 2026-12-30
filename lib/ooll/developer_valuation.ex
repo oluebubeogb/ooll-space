@@ -33,6 +33,7 @@ defmodule Ooll.DeveloperValuation do
     {"Software engineer", "software_engineer"},
     {"Frontend engineer", "frontend_engineer"},
     {"Backend engineer", "backend_engineer"},
+    {"Fullstack engineer", "fullstack_engineer"},
     {"Mobile engineer", "mobile_engineer"},
     {"Data engineer", "data_engineer"},
     {"Machine learning engineer", "ml_engineer"},

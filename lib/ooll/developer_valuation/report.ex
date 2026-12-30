@@ -122,8 +122,7 @@ defmodule Ooll.DeveloperValuation.Report do
           "competency_scores" => %{
             "technical_score" => s["technical_score"],
             "competencies" => s["competencies"] || [],
-            "weights_note" =>
-              "Fixed weights: original engineering contributions 25%, backend & API 15%, frontend 10%, database 10%, architecture 10%, DevOps 10%, security/testing/reliability 10%, problem-solving/product 10%."
+            "weights_note" => ""
           },
           "technical_strengths" => s["strengths"] || [],
           "gaps_risks" => s["gaps"] || [],
@@ -324,7 +323,7 @@ defmodule Ooll.DeveloperValuation.Report do
       "heading" => "Estimated monthly salary",
       "range_text" =>
         if(comp["available"],
-          do: "#{v.currency} #{group(v.compensation_min)} - #{v.currency} #{group(v.compensation_max)}",
+          do: "#{v.currency} #{short_money(v.compensation_min)} - #{v.currency} #{short_money(v.compensation_max)}",
           else: "Not available"
         ),
       "context_line" =>
@@ -578,6 +577,20 @@ defmodule Ooll.DeveloperValuation.Report do
   end
 
   defp group(nil), do: "0"
+
+  defp short_money(n) when is_integer(n) and n >= 1_000_000 do
+    m = n / 1_000_000
+
+    if m == Float.round(m), do: "#{trunc(m)}m", else: "#{Float.round(m, 1)}m"
+  end
+
+  defp short_money(n) when is_integer(n) and n >= 1_000 do
+    k = n / 1_000
+
+    if k == Float.round(k), do: "#{trunc(k)}k", else: "#{Float.round(k, 1)}k"
+  end
+
+  defp short_money(n), do: to_string(n)
 
   defp category(s, key) do
     get_in(s, ["categories", key]) || %{}

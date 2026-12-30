@@ -16,7 +16,6 @@ defmodule OollWeb.LegalLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} shell={:page}>
       <div class="page-narrow">
         <div class="page-lead">
-          <div class="path-mono">legal</div>
           <.hlabel icon="note" tag="h1">Terms of Service</.hlabel>
           <p>Last updated: {@updated}</p>
         </div>
@@ -70,7 +69,6 @@ defmodule OollWeb.LegalLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} shell={:page}>
       <div class="page-narrow">
         <div class="page-lead">
-          <div class="path-mono">legal</div>
           <.hlabel icon="note" tag="h1">Privacy Policy</.hlabel>
           <p>Last updated: {@updated}</p>
         </div>
