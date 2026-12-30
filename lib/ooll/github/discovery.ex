@@ -580,6 +580,20 @@ defmodule Ooll.GitHub.Discovery do
 
   def claimed_profile_for_user(_), do: nil
 
+  @doc "Searches public unclaimed GitHub profiles by login or name."
+  def search_profiles(term, limit \\ 6) when is_binary(term) do
+    like = "%" <> String.replace(term, ~r/[%_\\]/, "") <> "%"
+
+    Repo.all(
+      from p in Profile,
+        where:
+          is_nil(p.suppressed_at) and is_nil(p.claimed_by_user_id) and
+            (ilike(p.login, ^like) or ilike(p.name, ^like)),
+        order_by: [asc: p.login],
+        limit: ^limit
+    )
+  end
+
   def list_profiles(term \\ nil, opts \\ []) do
     limit = Keyword.get(opts, :limit, 100)
 

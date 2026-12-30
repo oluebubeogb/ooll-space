@@ -20,6 +20,7 @@ defmodule OollWeb.SearchComponent do
           projects: Ooll.Projects.search(q, 4),
           inputs: Ooll.Inputs.search(q, 4),
           people: Ooll.Accounts.search_users(q, 4),
+          profiles: Ooll.GitHub.Discovery.search_profiles(q, 4),
           spaces: Ooll.Spaces.search(q, 3)
         }
       end
@@ -81,6 +82,15 @@ defmodule OollWeb.SearchComponent do
           <div>
             <div style="display:flex;align-items:center">{u.name}<.vb kind={user_badge(u)} /></div><div class="s2">
               @{u.username}
+            </div>
+          </div>
+        </.link>
+        <div :if={@results.profiles != []} class="grp">GitHub profiles</div>
+        <.link :for={p <- @results.profiles} navigate={~p"/u/#{p.login}"}>
+          <.pj_av name={p.name || p.login} color="c0" class="av av-sm" />
+          <div>
+            <div style="display:flex;align-items:center">{p.name || p.login}<.vb kind="unclaimed" /></div><div class="s2">
+              @{p.login}
             </div>
           </div>
         </.link>

@@ -3,6 +3,7 @@ defmodule OollWeb.SearchLive do
   use OollWeb, :live_view
 
   alias Ooll.{Projects, Inputs, Accounts, Spaces}
+  alias Ooll.GitHub.Discovery
 
   @impl true
   def mount(_params, _session, socket), do: {:ok, assign(socket, page_title: "Search")}
@@ -14,7 +15,7 @@ defmodule OollWeb.SearchLive do
 
     results =
       if String.length(q) < 2 do
-        %{projects: [], inputs: [], people: [], spaces: []}
+        %{projects: [], inputs: [], people: [], profiles: [], spaces: []}
       else
         n = if tab == "all", do: 5, else: 30
 
@@ -22,6 +23,7 @@ defmodule OollWeb.SearchLive do
           projects: if(tab in ~w(all projects), do: projects(q, n, socket), else: []),
           inputs: if(tab in ~w(all inputs), do: Inputs.search(q, n), else: []),
           people: if(tab in ~w(all people), do: Accounts.search_users(q, n), else: []),
+          profiles: if(tab in ~w(all people), do: Discovery.search_profiles(q, n), else: []),
           spaces: if(tab in ~w(all spaces), do: Spaces.search(q, n), else: [])
         }
       end
@@ -47,7 +49,10 @@ defmodule OollWeb.SearchLive do
     ids |> Projects.get_many(user && user.id) |> Inputs.order_as(ids)
   end
 
-  defp total(r), do: length(r.projects) + length(r.inputs) + length(r.people) + length(r.spaces)
+  defp total(r),
+    do:
+      length(r.projects) + length(r.inputs) + length(r.people) + length(r.profiles) +
+        length(r.spaces)
 
   @impl true
   def render(assigns) do
@@ -114,6 +119,24 @@ defmodule OollWeb.SearchLive do
               <div style="min-width:0">
                 <div class="semi">{u.name}<.vb kind={user_badge(u)} /></div><div class="t-xs muted">
                   @{u.username}{if u.headline, do: " · #{u.headline}"}
+                </div>
+              </div>
+            </.link>
+          </div>
+        </section>
+        <section :if={@results.profiles != []} class="search-sec">
+          <.hlabel icon="users">GitHub profiles</.hlabel>
+          <div class="fgrid two">
+            <.link
+              :for={p <- @results.profiles}
+              navigate={~p"/u/#{p.login}"}
+              class="card"
+              style="padding:14px;display:flex;gap:12px;align-items:center"
+            >
+              <.pj_av name={p.name || p.login} color="c0" class="av av-md" />
+              <div style="min-width:0">
+                <div class="semi">{p.name || p.login}<.vb kind="unclaimed" /></div><div class="t-xs muted">
+                  @{p.login}{if p.bio, do: " · #{p.bio}"}
                 </div>
               </div>
             </.link>
