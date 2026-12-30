@@ -1178,7 +1178,7 @@ defmodule Ooll.DeveloperValuation do
     }
   end
 
-  defp build_scenario(params, ev \\ nil) do
+  defp build_scenario(params, ev) do
     inference = (ev && ev.roles) || %{}
     suggested_roles = inference["roles"] || []
 

@@ -14,7 +14,9 @@ defmodule Ooll.DeveloperValuation.LiveSource do
   def client, do: Application.get_env(:ooll, :github_client, Client)
 
   @doc "Fetch live public data for one GitHub login. Returns {:ok, snapshot} or {:error, reason}."
-  def fetch(login, opts \\ []) when is_binary(login) do
+  def fetch(login, opts \\ [])
+
+  def fetch(login, opts) when is_binary(login) do
     login = login |> String.trim() |> String.trim_leading("@")
     max_source = Keyword.get(opts, :source_repos, @max_source_repos)
 

@@ -186,40 +186,6 @@ defmodule OollWeb.ValuationLive do
     end
   end
 
-  @impl true
-  def handle_info(:valuation_job, socket) do
-    job_id = socket.assigns[:job_id]
-
-    cond do
-      is_nil(job_id) ->
-        {:noreply, assign(socket, calculating: false)}
-
-      true ->
-        case Ooll.Repo.get(Oban.Job, job_id) do
-          %{state: "completed"} ->
-            {:noreply,
-             socket
-             |> assign(calculating: false, job_id: nil, share_url: nil, tab: "overview")
-             |> load()
-             |> put_flash(:info, "Estimate ready.")}
-
-          %{state: state} when state in ["cancelled", "discarded"] ->
-            {:noreply,
-             socket
-             |> assign(calculating: false, job_id: nil)
-             |> load()
-             |> put_flash(:error, "Could not calculate. Check the values and try again.")}
-
-          nil ->
-            {:noreply, assign(socket, calculating: false, job_id: nil)}
-
-          _ ->
-            Process.send_after(self(), :valuation_job, 1500)
-            {:noreply, socket}
-        end
-    end
-  end
-
   def handle_event("save_expectation", %{"expectation" => exp}, socket) do
     case DeveloperValuation.save_salary_expectation(socket.assigns.user, exp) do
       {:ok, _expectation} ->
@@ -379,6 +345,40 @@ defmodule OollWeb.ValuationLive do
 
           {:error, reason} ->
             {:noreply, put_flash(socket, :error, error_message(reason))}
+        end
+    end
+  end
+
+  @impl true
+  def handle_info(:valuation_job, socket) do
+    job_id = socket.assigns[:job_id]
+
+    cond do
+      is_nil(job_id) ->
+        {:noreply, assign(socket, calculating: false)}
+
+      true ->
+        case Ooll.Repo.get(Oban.Job, job_id) do
+          %{state: "completed"} ->
+            {:noreply,
+             socket
+             |> assign(calculating: false, job_id: nil, share_url: nil, tab: "overview")
+             |> load()
+             |> put_flash(:info, "Estimate ready.")}
+
+          %{state: state} when state in ["cancelled", "discarded"] ->
+            {:noreply,
+             socket
+             |> assign(calculating: false, job_id: nil)
+             |> load()
+             |> put_flash(:error, "Could not calculate. Check the values and try again.")}
+
+          nil ->
+            {:noreply, assign(socket, calculating: false, job_id: nil)}
+
+          _ ->
+            Process.send_after(self(), :valuation_job, 1500)
+            {:noreply, socket}
         end
     end
   end

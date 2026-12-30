@@ -2,7 +2,6 @@ defmodule OollWeb.ValuationFullReport do
   @moduledoc "Renders the full Developer Valuation report in the standard 9-section order."
   use Phoenix.Component
 
-  import OollWeb.Icons
   import OollWeb.UI
 
   attr :r, :map, required: true

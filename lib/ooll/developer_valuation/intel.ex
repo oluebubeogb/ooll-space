@@ -573,7 +573,7 @@ defmodule Ooll.DeveloperValuation.Intel do
     }
   end
 
-  defp put_score(comps, key, comp), do: [comp | comps]
+  defp put_score(comps, _key, comp), do: [comp | comps]
 
   defp order_competencies(comps) do
     Enum.map(@competencies, fn meta ->

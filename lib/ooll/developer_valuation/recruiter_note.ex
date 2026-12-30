@@ -6,7 +6,7 @@ defmodule Ooll.DeveloperValuation.RecruiterNote do
   schema "recruiter_notes" do
     belongs_to :owner, Ooll.Accounts.User, foreign_key: :owner_user_id
     field :username, :string
-    field :note, :text
+    field :note, :string
 
     timestamps(type: :utc_datetime)
   end
