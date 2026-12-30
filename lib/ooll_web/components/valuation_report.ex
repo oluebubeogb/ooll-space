@@ -35,7 +35,7 @@ defmodule OollWeb.ValuationReport do
           </div>
         <% else %>
           <div class="val-withheld">
-            <b>Compensation range withheld</b>
+            <b>Compensation range not available</b>
             <p class="t-sm muted">{@r["compensation"]["reason"]}</p>
           </div>
         <% end %>
@@ -52,6 +52,19 @@ defmodule OollWeb.ValuationReport do
       </div>
     </div>
     <p class="t-xs muted" style="margin-top:8px">{@r["confidence_reason"]}</p>
+    <div
+      :if={suggested_roles(@r) != []}
+      class="row gap6 wrap"
+      style="margin-top:8px;align-items:center"
+    >
+      <span class="t-xs muted">Likely roles from repositories:</span>
+      <span :for={role <- suggested_roles(@r)} class="chip">
+        {role["label"]} · {round((role["confidence"] || 0) * 100)}%
+      </span>
+    </div>
+    <p :if={suggested_seniority(@r)} class="t-xs muted" style="margin-top:4px">
+      Suggested seniority: {suggested_seniority(@r)}. {get_in(@r, ["suggested", "seniority_reason"])}
+    </p>
     """
 
   end
@@ -144,7 +157,7 @@ defmodule OollWeb.ValuationReport do
       <div class="rail-head">
         <.hlabel icon="chart">Market comparison</.hlabel>
         <span :if={@r["market_comparison"]["benchmark"]} class="tag tag-live">dated benchmark</span>
-        <span :if={!@r["market_comparison"]["benchmark"]} class="tag tag-early">withheld</span>
+        <span :if={!@r["market_comparison"]["benchmark"]} class="tag tag-early">not available</span>
       </div>
       <%= if b = @r["market_comparison"]["benchmark"] do %>
         <div class="val-bench">
@@ -162,9 +175,9 @@ defmodule OollWeb.ValuationReport do
         </p>
       <% else %>
         <div class="val-withheld">
-          <b>No approved, dated benchmark for this cohort</b>
+          <b>No market reference data for this cohort</b>
           <p class="t-sm muted">
-            Ooll withholds the compensation range when reliable data for the selected role, seniority, region, currency, basis and engagement type is missing. No number is invented.
+            Ooll does not invent a compensation range when reference data for the selected role, seniority, region, currency, basis and engagement type is missing.
           </p>
         </div>
       <% end %>
@@ -259,7 +272,7 @@ defmodule OollWeb.ValuationReport do
               <td class="mono">{h["evidence_index"] || "—"}</td>
               <td style="text-transform:capitalize">{h["confidence"]}</td>
               <td class="mono t-xs">
-                {if h["compensation_min"] && h["compensation_max"], do: "#{num(h["compensation_min"])}–#{num(h["compensation_max"])} #{h["currency"]}", else: "withheld"}
+                {if h["compensation_min"] && h["compensation_max"], do: "#{num(h["compensation_min"])}–#{num(h["compensation_max"])} #{h["currency"]}", else: "not available"}
               </td>
               <td class="mono t-xs">v{h["methodology_version"]}</td>
             </tr>
@@ -272,6 +285,21 @@ defmodule OollWeb.ValuationReport do
   end
 
   defp opt_label(kind, value), do: DeveloperValuation.label(kind, value)
+
+  defp suggested_roles(r) do
+    case get_in(r, ["suggested", "roles"]) do
+      list when is_list(list) -> list
+      _ -> []
+    end
+  end
+
+  defp suggested_seniority(r) do
+    case get_in(r, ["suggested", "seniority"]) do
+      nil -> nil
+      "" -> nil
+      key -> DeveloperValuation.label("seniorities", key)
+    end
+  end
 
   defp fmt_date(nil), do: "—"
   defp fmt_date(%DateTime{} = d), do: Calendar.strftime(d, "%d %b %Y")

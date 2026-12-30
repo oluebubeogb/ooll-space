@@ -8,7 +8,7 @@ defmodule Ooll.DeveloperValuation.Report do
   import Ecto.Changeset
 
   alias Ooll.Repo
-  alias Ooll.DeveloperValuation.{Benchmark, Valuation}
+  alias Ooll.DeveloperValuation.{Benchmark, MarketData, Valuation}
 
   schema "valuation_reports" do
     belongs_to :valuation, Ooll.DeveloperValuation.Valuation
@@ -76,6 +76,11 @@ defmodule Ooll.DeveloperValuation.Report do
       "confidence" => v.confidence,
       "confidence_reason" => v.confidence_reason,
       "compensation" => compensation(v, bench),
+      "suggested" => %{
+        "roles" => s["suggested_roles"] || [],
+        "seniority" => s["suggested_seniority"],
+        "seniority_reason" => s["suggested_seniority_reason"]
+      },
       "limitations" => s["limitations"] || []
     }
 
@@ -185,34 +190,67 @@ defmodule Ooll.DeveloperValuation.Report do
         "currency" => v.currency,
         "basis" => v.basis,
         "reason" =>
-          "No approved, dated benchmark exists for this role, seniority, region, currency, basis and engagement type. The compensation range is withheld."
+          "No market reference data is available for this region and currency."
       }
     end
   end
 
-  def benchmark_for(%Valuation{benchmark: %Benchmark{} = b}), do: b
-  def benchmark_for(%Valuation{benchmark_id: id}) when not is_nil(id), do: Repo.get(Benchmark, id)
+  def benchmark_for(%Valuation{} = v) do
+    case v.benchmark do
+      %Benchmark{} = b ->
+        b
+
+      _ ->
+        cond do
+          not is_nil(v.benchmark_id) ->
+            Repo.get(Benchmark, v.benchmark_id)
+
+          is_integer(v.compensation_min) and is_integer(v.compensation_max) ->
+            MarketData.resolve(%{
+              role: v.selected_role,
+              seniority: v.seniority,
+              region: v.region,
+              currency: v.currency,
+              engagement: v.engagement_type,
+              basis: v.basis
+            })
+
+          true ->
+            nil
+        end
+    end
+  end
+
   def benchmark_for(_), do: nil
 
   defp market_comparison(_v, nil) do
     %{
       "benchmark" => nil,
-      "positioning" => "Not available. There is no approved, dated benchmark for this cohort.",
+      "positioning" => "Not available. There is no market reference data for this cohort.",
       "note" =>
-        "Ooll withholds the compensation range when reliable, dated market data is missing."
+        "Ooll does not invent a compensation range when reference data is missing."
     }
   end
 
   defp market_comparison(v, %Benchmark{} = b) do
-    positioning =
+    base_positioning =
       if is_integer(b.sample_size) and b.sample_size >= 30 do
         "A cohort sample of #{b.sample_size} observations is available. The range below is the cohort band, not a personal offer."
       else
         "The cohort sample is small (#{b.sample_size || 0} observations), so Ooll shows the source range and does not claim a precise market position."
       end
 
+    positioning =
+      if b.id == nil do
+        base_positioning <>
+          " This range is derived from Ooll's dated 2025 market reference table for the selected region, role, seniority, engagement type and currency."
+      else
+        base_positioning
+      end
+
     %{
       "benchmark" => %{
+        "derived" => b.id == nil,
         "role_family" => b.role_family,
         "seniority" => b.seniority,
         "geography" => b.geography,

@@ -2,8 +2,9 @@ defmodule OollWeb.PublicValuationLive do
   @moduledoc """
   Public read-only Developer Valuation for any Ooll user or GitHub-discovered
   profile. When the account owner already generated a valuation (Free or
-  Premium), visitors see that valuation. Otherwise visitors can generate a
-  temporary estimate that is never saved.
+  Premium), visitors see that valuation. Otherwise visitors pick a region and
+  currency and press one button to generate a temporary estimate that is never
+  saved. Roles and seniority are detected from public repository metadata.
   """
   use OollWeb, :live_view
 
@@ -14,12 +15,8 @@ defmodule OollWeb.PublicValuationLive do
   alias OollWeb.ValuationReport
 
   @default_form %{
-    "role" => "software_engineer",
-    "seniority" => "mid",
     "region" => "worldwide",
-    "currency" => "USD",
-    "engagement_type" => "employee",
-    "basis" => "gross"
+    "currency" => "USD"
   }
 
   @impl true
@@ -62,23 +59,28 @@ defmodule OollWeb.PublicValuationLive do
 
         stored = if owner && profile, do: DeveloperValuation.latest(owner, profile), else: nil
 
-        if stored != nil and is_nil(stored.hidden_at) do
-          plan = Entitlements.plan(owner)
+        cond do
+          stored != nil and is_nil(stored.hidden_at) ->
+            plan = Entitlements.plan(owner)
 
-          report =
-            case DeveloperValuation.report_for(owner, stored) do
-              {:ok, row} -> row.structured_report
-              _ -> %{}
-            end
+            report =
+              case DeveloperValuation.report_for(owner, stored) do
+                {:ok, row} -> row.structured_report
+                _ -> %{}
+              end
 
-          assign(socket,
-            mode: :stored,
-            valuation: stored,
-            report: report || %{},
-            premium: plan == :premium
-          )
-        else
-          compute_preview(socket, socket.assigns.form)
+            assign(socket,
+              mode: :stored,
+              valuation: stored,
+              report: report || %{},
+              premium: plan == :premium
+            )
+
+          profile == nil ->
+            assign(socket, mode: :no_profile, valuation: nil, report: %{})
+
+          true ->
+            assign(socket, mode: :prompt, valuation: nil, report: %{}, premium: false)
         end
     end
   end
@@ -144,22 +146,23 @@ defmodule OollWeb.PublicValuationLive do
 
   @impl true
   def handle_event("scenario", %{"valuation" => params}, socket) do
-    form = Map.merge(socket.assigns.form, params)
+    {:noreply, assign(socket, form: Map.merge(socket.assigns.form, params))}
+  end
 
-    socket =
-      if socket.assigns.mode == :temporary do
-        socket |> assign(form: form) |> compute_preview(form)
-      else
-        assign(socket, form: form)
-      end
-
-    {:noreply, socket}
+  @impl true
+  def handle_event("value", %{"valuation" => params}, socket) do
+    form = Map.merge(socket.assigns.form, Map.take(params, ["region", "currency"]))
+    {:noreply, socket |> assign(form: form) |> compute_preview(form)}
   end
 
   @impl true
   def render(assigns) do
     preview =
-      if is_map(assigns.report), do: Map.get(assigns.report, "preview") || %{}, else: %{}
+      if is_map(assigns.report) and assigns.report != %{} do
+        Map.get(assigns.report, "preview") || %{}
+      else
+        %{}
+      end
 
     assigns =
       assign(assigns,
@@ -187,7 +190,7 @@ defmodule OollWeb.PublicValuationLive do
             </.link>
             <.hlabel icon="chart" tag="h1" class="disc-title">Developer valuation</.hlabel>
             <p class="t-sm muted" style="margin-top:2px">
-              Developer Market Estimate for @{@subject_username}: an estimate from public portfolio evidence and dated market benchmarks. It is not a salary offer, a skill test or a measure of human worth.
+              Developer Market Estimate for @{@subject_username}: an estimate from public portfolio evidence and dated market reference data. It is not a salary offer, a skill test or a measure of human worth.
             </p>
           </div>
           <div class="row gap6" style="flex-wrap:wrap;align-items:center">
@@ -217,31 +220,32 @@ defmodule OollWeb.PublicValuationLive do
             </section>
           <% end %>
 
-          <%= if @mode == :temporary do %>
+          <%= if @mode == :no_profile do %>
+            <section class="card disc-panel" style="margin-top:12px">
+              <.hlabel icon="gh">No GitHub profile linked</.hlabel>
+              <p class="t-sm fg2" style="margin-top:8px">
+                @{@subject_username} has no public GitHub profile stored yet, so there is no portfolio evidence to estimate.
+              </p>
+            </section>
+          <% end %>
+
+          <%= if @mode in [:prompt, :temporary] do %>
             <section class="card disc-panel" style="margin-top:14px">
               <div class="rail-head">
-                <.hlabel icon="filter">Temporary scenario</.hlabel>
+                <.hlabel icon="filter">
+                  {if @mode == :temporary, do: "Temporary estimate", else: "Get a market estimate"}
+                </.hlabel>
                 <span class="t-xs muted mono">@{@profile.login}</span>
               </div>
               <p class="t-sm fg2">
-                @{@subject_username} has not generated a valuation on their account yet. You can generate a temporary estimate below. It is not saved and the account owner can replace it by valuing their own account.
+                <%= if @mode == :temporary do %>
+                  @{@subject_username} has not generated a valuation on their account yet. This temporary estimate is not saved. Change the region or currency and select "Get valuation" again to recalculate.
+                <% else %>
+                  @{@subject_username} has not generated a valuation on their account yet. Pick a region and currency, then select "Get valuation". Ooll suggests likely roles and seniority from public repository metadata. The temporary estimate is not saved.
+                <% end %>
               </p>
-              <form id="public-valuation-form" phx-change="scenario" class="val-form" style="margin-top:10px">
-                <div class="val-grid">
-                  <.val_select
-                    id="pv-role"
-                    name="role"
-                    label="Role"
-                    value={@form["role"]}
-                    options={@options["roles"]}
-                  />
-                  <.val_select
-                    id="pv-seniority"
-                    name="seniority"
-                    label="Seniority"
-                    value={@form["seniority"]}
-                    options={@options["seniorities"]}
-                  />
+              <form id="public-valuation-form" phx-change="scenario" phx-submit="value" class="val-form" style="margin-top:10px">
+                <div class="val-grid val-grid-2">
                   <.val_select
                     id="pv-region"
                     name="region"
@@ -256,106 +260,82 @@ defmodule OollWeb.PublicValuationLive do
                     value={@form["currency"]}
                     options={@options["currencies"]}
                   />
-                  <.val_select
-                    id="pv-engagement"
-                    name="engagement_type"
-                    label="Engagement type"
-                    value={@form["engagement_type"]}
-                    options={@options["engagements"]}
-                  />
-                  <.val_select
-                    id="pv-basis"
-                    name="basis"
-                    label="Basis"
-                    value={@form["basis"]}
-                    options={@options["bases"]}
-                  />
                 </div>
+                <div class="row gap8" style="flex-wrap:wrap;margin-top:4px">
+                  <button type="submit" class="btn btn-primary" phx-disable-with="Valuing…">
+                    <.ico name="sparkles" class="icon-14" />
+                    Get valuation
+                  </button>
+                </div>
+                <p class="t-xs muted">
+                  Only repository metadata (languages, topics, names and descriptions) is used. The profile README repository and README text are never used.
+                </p>
               </form>
             </section>
           <% end %>
 
-          <%= case @mode do %>
-            <% :no_profile -> %>
-              <section class="card disc-panel" style="margin-top:12px">
-                <.hlabel icon="gh">No GitHub profile linked</.hlabel>
-                <p class="t-sm fg2" style="margin-top:8px">
-                  @{@subject_username} has no public GitHub profile stored yet, so there is no portfolio evidence to estimate.
-                </p>
-              </section>
-            <% _ -> %>
-              <%= if @report != %{} do %>
-                <ValuationReport.summary r={@report} />
+          <%= if @mode in [:stored, :temporary] and @report != %{} do %>
+            <ValuationReport.summary r={@report} />
 
-                <%= if @premium do %>
-                  <ValuationReport.technical_evidence r={@report} />
-                  <ValuationReport.portfolio_review r={@report} />
-                  <ValuationReport.market_comparison r={@report} />
-                  <ValuationReport.growth_plan r={@report} />
-                  <ValuationReport.history rows={@report["valuation_history"] || []} />
-                <% else %>
-                  <section class="card disc-panel val-section">
-                    <div class="rail-head">
-                      <.hlabel icon="layers">Key public signals</.hlabel>
-                      <span class="tag">
-                        {if @mode == :temporary, do: "Temporary estimate", else: "Free preview"}
-                      </span>
+            <%= if @premium do %>
+              <ValuationReport.technical_evidence r={@report} />
+              <ValuationReport.portfolio_review r={@report} />
+              <ValuationReport.market_comparison r={@report} />
+              <ValuationReport.growth_plan r={@report} />
+              <ValuationReport.history rows={@report["valuation_history"] || []} />
+            <% else %>
+              <section class="card disc-panel val-section">
+                <div class="rail-head">
+                  <.hlabel icon="layers">Key public signals</.hlabel>
+                  <span class="tag">
+                    {if @mode == :temporary, do: "Temporary estimate", else: "Free preview"}
+                  </span>
+                </div>
+                <div class="val-cats">
+                  <div :for={{_key, c} <- @categories} class="val-cat">
+                    <div class="row between">
+                      <span class="semi t-sm">{c["label"]}</span>
+                      <span class="mono t-sm">{c["score"]}/100</span>
                     </div>
-                    <div class="val-cats">
-                      <div
-                        :for={{_key, c} <- @categories}
-                        class="val-cat"
-                      >
-                        <div class="row between">
-                          <span class="semi t-sm">{c["label"]}</span>
-                          <span class="mono t-sm">{c["score"]}/100</span>
-                        </div>
-                        <div class="val-bar"><span style={"width:#{c["score"]}%"}></span></div>
-                      </div>
-                    </div>
-                    <div
-                      :if={@repos != []}
-                      style="margin-top:12px"
-                    >
-                      <.hlabel icon="package">Strongest repositories</.hlabel>
-                      <ul class="val-list">
-                        <li :for={repo <- @repos}>
-                          <a
-                            href={repo["url"]}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="semi"
-                          >{repo["full_name"] || repo["name"]}</a>
-                          <span :if={repo["description"]} class="muted">
-                            — {repo["description"]}
-                          </span>
-                        </li>
-                      </ul>
-                    </div>
-                    <div
-                      :if={@gaps != []}
-                      style="margin-top:12px"
-                    >
-                      <.hlabel icon="target">Improvement suggestions</.hlabel>
-                      <ul class="val-list">
-                        <li :for={g <- @gaps}>{g}</li>
-                      </ul>
-                    </div>
-                  </section>
-                <% end %>
-
-                <section class="card disc-panel val-section">
-                  <div class="rail-head">
-                    <.hlabel icon="list">Limitations</.hlabel>
+                    <div class="val-bar"><span style={"width:#{c["score"]}%"}></span></div>
                   </div>
+                </div>
+                <div :if={@repos != []} style="margin-top:12px">
+                  <.hlabel icon="package">Strongest repositories</.hlabel>
                   <ul class="val-list">
-                    <li :for={l <- @report["limitations"] || []}>{l}</li>
+                    <li :for={repo <- @repos}>
+                      <a
+                        href={repo["url"]}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="semi"
+                      >{repo["full_name"] || repo["name"]}</a>
+                      <span :if={repo["description"]} class="muted">
+                        — {repo["description"]}
+                      </span>
+                    </li>
                   </ul>
-                  <p :if={@mode == :temporary} class="t-xs muted" style="margin-top:8px">
-                    This temporary estimate is not saved. Only @{@subject_username} can generate and save their own valuation from their account.
-                  </p>
-                </section>
-              <% end %>
+                </div>
+                <div :if={@gaps != []} style="margin-top:12px">
+                  <.hlabel icon="target">Improvement suggestions</.hlabel>
+                  <ul class="val-list">
+                    <li :for={g <- @gaps}>{g}</li>
+                  </ul>
+                </div>
+              </section>
+            <% end %>
+
+            <section class="card disc-panel val-section">
+              <div class="rail-head">
+                <.hlabel icon="list">Limitations</.hlabel>
+              </div>
+              <ul class="val-list">
+                <li :for={l <- @report["limitations"] || []}>{l}</li>
+              </ul>
+              <p :if={@mode == :temporary} class="t-xs muted" style="margin-top:8px">
+                This temporary estimate is not saved. Only @{@subject_username} can generate and save their own valuation from their account.
+              </p>
+            </section>
           <% end %>
         <% end %>
       </div>

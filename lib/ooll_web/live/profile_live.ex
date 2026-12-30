@@ -430,7 +430,7 @@ defmodule OollWeb.ProfileLive do
           </div>
         <% else %>
           <p class="t-sm muted" style="margin-top:8px">
-            Compensation range withheld: no approved, dated benchmark for this cohort.
+            Compensation range not available for this region and currency.
           </p>
         <% end %>
         <p class="t-xs muted" style="margin-top:8px">

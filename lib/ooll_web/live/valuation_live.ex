@@ -13,8 +13,8 @@ defmodule OollWeb.ValuationLive do
   alias OollWeb.ValuationReport
 
   @default_form %{
-    "role" => "software_engineer",
-    "seniority" => "mid",
+    "role" => "auto",
+    "seniority" => "auto",
     "region" => "worldwide",
     "currency" => "USD",
     "engagement_type" => "employee",
@@ -404,21 +404,10 @@ defmodule OollWeb.ValuationLive do
               <span class="t-xs muted mono">@{@profile.login}</span>
             </div>
             <form id="valuation-form" phx-change="change" phx-submit="calculate" class="val-form">
-              <div class="val-grid">
-                <.val_select
-                  id="v-role"
-                  name="role"
-                  label="Role"
-                  value={@form["role"]}
-                  options={@options["roles"]}
-                />
-                <.val_select
-                  id="v-seniority"
-                  name="seniority"
-                  label="Seniority"
-                  value={@form["seniority"]}
-                  options={@options["seniorities"]}
-                />
+              <p class="t-sm fg2">
+                Pick your region and currency, then select "Get my valuation". Ooll reads your public repositories to suggest likely roles and seniority, then shows the market estimate.
+              </p>
+              <div class="val-grid val-grid-2">
                 <.val_select
                   id="v-region"
                   name="region"
@@ -433,26 +422,45 @@ defmodule OollWeb.ValuationLive do
                   value={@form["currency"]}
                   options={@options["currencies"]}
                 />
-                <.val_select
-                  id="v-engagement"
-                  name="engagement_type"
-                  label="Engagement type"
-                  value={@form["engagement_type"]}
-                  options={@options["engagements"]}
-                />
-                <.val_select
-                  id="v-basis"
-                  name="basis"
-                  label="Basis"
-                  value={@form["basis"]}
-                  options={@options["bases"]}
-                />
               </div>
 
               <details class="val-more">
                 <summary>
-                  Professional context (optional, user-supplied)
+                  Advanced options (optional)
                 </summary>
+                <p class="t-xs muted">
+                  Roles and seniority are detected from your repository metadata by default. Override them here if you want another scenario. Profile README files are never used.
+                </p>
+                <div class="val-grid val-grid-2">
+                  <.val_select
+                    id="v-role"
+                    name="role"
+                    label="Role"
+                    value={@form["role"]}
+                    options={@options["role_options"]}
+                  />
+                  <.val_select
+                    id="v-seniority"
+                    name="seniority"
+                    label="Seniority"
+                    value={@form["seniority"]}
+                    options={@options["seniority_options"]}
+                  />
+                  <.val_select
+                    id="v-engagement"
+                    name="engagement_type"
+                    label="Engagement type"
+                    value={@form["engagement_type"]}
+                    options={@options["engagements"]}
+                  />
+                  <.val_select
+                    id="v-basis"
+                    name="basis"
+                    label="Basis"
+                    value={@form["basis"]}
+                    options={@options["bases"]}
+                  />
+                </div>
                 <div class="val-grid val-grid-2">
                   <div class="field">
                     <label for="v-years">Years of experience</label>
@@ -504,14 +512,14 @@ defmodule OollWeb.ValuationLive do
                   </div>
                 </div>
                 <p class="t-xs muted">
-                  These fields are user-supplied. They are labelled user-supplied evidence and are kept separate from GitHub evidence and benchmark data.
+                  Professional context fields are user-supplied. They are labelled user-supplied evidence and are kept separate from GitHub evidence and benchmark data.
                 </p>
               </details>
 
               <div class="row gap8" style="flex-wrap:wrap;margin-top:10px">
                 <button type="submit" class="btn btn-primary" phx-disable-with="Calculating…">
                   <.ico name="sparkles" class="icon-14" />
-                  {if @valuation, do: "Recalculate", else: "Generate my estimate"}
+                  {if @valuation, do: "Recalculate", else: "Get my valuation"}
                 </button>
                 <button
                   :if={@valuation}
@@ -535,7 +543,7 @@ defmodule OollWeb.ValuationLive do
             <section class="card disc-panel" style="margin-top:12px">
               <.hlabel icon="info">Opt in to generate your estimate</.hlabel>
               <p class="t-sm fg2" style="margin-top:8px">
-                Select your role, seniority, region, currency and engagement type above, then select "Generate my estimate". The first estimate is free. Free users see the summary and key signals. Premium adds the full report, comparisons, history, a 90-day plan and private sharing.
+                Choose your region and currency and select "Get my valuation". Ooll suggests likely roles and seniority from your public repository metadata (languages, topics and descriptions; never your profile README). The first estimate is free. Free users see the summary and key signals. Premium adds the full report, comparisons, history, a 90-day plan and private sharing.
               </p>
               <ul class="val-list" style="margin-top:8px">
                 <li :for={l <- DeveloperValuation.limitations()}>{l}</li>
@@ -786,7 +794,7 @@ defmodule OollWeb.ValuationLive do
           <span class="tag">Premium</span>
         </div>
         <p class="t-sm muted">
-          Same role, region, currency and basis. Approved benchmarks for other seniority and engagement combinations. Missing cohorts are withheld.
+          Same role, region, currency and basis. Market reference bands for other seniority and engagement combinations. Cohorts without reference data are not shown.
         </p>
         <div class="table-wrap">
           <table class="table disc-table">
@@ -797,7 +805,7 @@ defmodule OollWeb.ValuationLive do
               <tr :for={s <- @scenarios}>
                 <td class="t-sm">{s["label"]}</td>
                 <td class="mono t-xs">
-                  {if s["available"], do: "#{num(s["min"])}–#{num(s["max"])}", else: "withheld"}
+                  {if s["available"], do: "#{num(s["min"])}–#{num(s["max"])}", else: "not available"}
                 </td>
                 <td class="mono t-xs">
                   {if s["available"] && s["benchmark_as_of"],
@@ -805,7 +813,7 @@ defmodule OollWeb.ValuationLive do
                     else: "—"}
                 </td>
                 <td class="t-xs">
-                  {if s["available"], do: s["source_name"], else: "no approved benchmark"}
+                  {if s["available"], do: s["source_name"], else: "no reference data"}
                 </td>
               </tr>
             </tbody>

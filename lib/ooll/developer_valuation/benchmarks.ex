@@ -7,7 +7,7 @@ defmodule Ooll.DeveloperValuation.Benchmarks do
   import Ecto.Query
 
   alias Ooll.Repo
-  alias Ooll.DeveloperValuation.Benchmark
+  alias Ooll.DeveloperValuation.{Benchmark, MarketData}
 
   # 18 months. Older benchmarks are treated as stale and withheld.
   @max_age_days 548
@@ -28,9 +28,18 @@ defmodule Ooll.DeveloperValuation.Benchmarks do
   @doc """
   Finds the newest approved, fresh benchmark for a scenario map with atom keys
   `:role`, `:seniority`, `:region`, `:currency`, `:engagement`, `:basis`.
-  Returns nil when no reliable, dated data exists.
+  When the database has no approved, fresh row for the exact cohort, the
+  dated real-world reference table derives one from the regional 2025 anchor.
+  Returns nil only when the region or currency is outside the reference table.
   """
   def approved_for(scenario) when is_map(scenario) do
+    case approved_in_db(scenario) do
+      %Benchmark{} = benchmark -> benchmark
+      nil -> MarketData.resolve(scenario)
+    end
+  end
+
+  defp approved_in_db(scenario) do
     q =
       from b in Benchmark,
         where:

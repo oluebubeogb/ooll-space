@@ -117,7 +117,7 @@ defmodule OollWeb.AdminValuationLive do
             </.link>
             <.hlabel icon="chart" tag="h1" class="disc-title">Developer valuation</.hlabel>
             <p class="t-sm muted" style="margin-top:2px">
-              Dated market benchmarks and recent valuation snapshots. The range is withheld until an approved benchmark exists for the cohort.
+              Dated market benchmarks and recent valuation snapshots. Approved database benchmarks override the built-in 2025 market reference table, which derives a range when no database benchmark exists.
             </p>
           </div>
           <div class="row gap6" style="flex-wrap:wrap;align-items:center">

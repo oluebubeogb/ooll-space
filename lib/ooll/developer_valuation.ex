@@ -21,7 +21,7 @@ defmodule Ooll.DeveloperValuation do
     ValuationEvidence
   }
 
-  @methodology_version "1.0"
+  @methodology_version "1.1"
   @roles [
     {"Software engineer", "software_engineer"},
     {"Frontend engineer", "frontend_engineer"},
@@ -89,6 +89,7 @@ defmodule Ooll.DeveloperValuation do
       "Actual offers depend on interviews, responsibilities, experience, location, negotiation and employer budget.",
       "GitHub data cannot show private work, employment performance, collaboration quality or full skill level.",
       "Protected or sensitive personal traits are never used.",
+      "The GitHub profile README repository (username/username) and README text are excluded from evidence.",
       "The estimate is advisory and informational. It must not be used to rank, reject or automatically select candidates."
     ]
   end
@@ -104,6 +105,8 @@ defmodule Ooll.DeveloperValuation do
     %{
       "roles" => @roles,
       "seniorities" => @seniorities,
+      "role_options" => [{"Auto-detect from repositories", "auto"} | @roles],
+      "seniority_options" => [{"Auto-detect from repositories", "auto"} | @seniorities],
       "regions" => @regions,
       "currencies" => @currencies,
       "engagements" => @engagements,
@@ -219,33 +222,34 @@ defmodule Ooll.DeveloperValuation do
   end
 
   defp do_generate(%User{} = user, %Profile{} = profile, params, opts) do
-    with {:ok, scenario} <- build_scenario(params) do
-      latest = latest_for(user, profile)
+    latest = latest_for(user, profile)
 
-      excluded =
-        Keyword.get(opts, :excluded_repository_ids) ||
-          (latest && latest.excluded_repository_ids) || []
+    excluded =
+      Keyword.get(opts, :excluded_repository_ids) ||
+        (latest && latest.excluded_repository_ids) || []
 
-      professional =
-        professional_from(params, (latest && latest.summary["user_supplied"]) || %{})
+    professional =
+      professional_from(params, (latest && latest.summary["user_supplied"]) || %{})
 
-      repos =
-        Repo.all(
-          from r in Repository,
-            join: pr in Ooll.GitHub.ProfileRepository,
-            on: pr.github_repository_id == r.id,
-            where: pr.github_profile_id == ^profile.id
-        )
+    repos =
+      Repo.all(
+        from r in Repository,
+          join: pr in Ooll.GitHub.ProfileRepository,
+          on: pr.github_repository_id == r.id,
+          where: pr.github_profile_id == ^profile.id
+      )
 
-      activities =
-        Repo.all(
-          from a in Activity,
-            where: a.github_profile_id == ^profile.id,
-            order_by: [desc: a.source_created_at, desc: a.id],
-            limit: 200
-        )
+    activities =
+      Repo.all(
+        from a in Activity,
+          where: a.github_profile_id == ^profile.id,
+          order_by: [desc: a.source_created_at, desc: a.id],
+          limit: 200
+      )
 
-      ev = Evidence.extract(profile, repos, activities, excluded, professional)
+    ev = Evidence.extract(profile, repos, activities, excluded, professional)
+
+    with {:ok, scenario} <- build_scenario(params, ev) do
       benchmark = Benchmarks.approved_for(scenario)
       status = if ev.insufficient?, do: "not_enough_data", else: "ready"
 
@@ -373,26 +377,27 @@ defmodule Ooll.DeveloperValuation do
     if not Entitlements.enabled?() do
       {:error, :disabled}
     else
-      with {:ok, scenario} <- build_scenario(params) do
-        professional = professional_from(params, %{})
+      professional = professional_from(params, %{})
 
-        repos =
-          Repo.all(
-            from r in Repository,
-              join: pr in Ooll.GitHub.ProfileRepository,
-              on: pr.github_repository_id == r.id,
-              where: pr.github_profile_id == ^profile.id
-          )
+      repos =
+        Repo.all(
+          from r in Repository,
+            join: pr in Ooll.GitHub.ProfileRepository,
+            on: pr.github_repository_id == r.id,
+            where: pr.github_profile_id == ^profile.id
+        )
 
-        activities =
-          Repo.all(
-            from a in Activity,
-              where: a.github_profile_id == ^profile.id,
-              order_by: [desc: a.source_created_at, desc: a.id],
-              limit: 200
-          )
+      activities =
+        Repo.all(
+          from a in Activity,
+            where: a.github_profile_id == ^profile.id,
+            order_by: [desc: a.source_created_at, desc: a.id],
+            limit: 200
+        )
 
-        ev = Evidence.extract(profile, repos, activities, [], professional)
+      ev = Evidence.extract(profile, repos, activities, [], professional)
+
+      with {:ok, scenario} <- build_scenario(params, ev) do
         benchmark = Benchmarks.approved_for(scenario)
         status = if ev.insufficient?, do: "not_enough_data", else: "ready"
         now = DateTime.utc_now(:second)
@@ -435,6 +440,9 @@ defmodule Ooll.DeveloperValuation do
 
   defp build_summary(ev, benchmark, professional) do
     %{
+      "suggested_roles" => (ev.roles || %{})["roles"] || [],
+      "suggested_seniority" => (ev.roles || %{})["seniority"],
+      "suggested_seniority_reason" => (ev.roles || %{})["seniority_reason"],
       "missing" => ev.missing,
       "gaps" => ev.gaps,
       "strengths" => ev.strengths,
@@ -445,6 +453,7 @@ defmodule Ooll.DeveloperValuation do
       "activity_count" => ev.activity_count,
       "repository_count" => ev.repository_count,
       "benchmark_available" => benchmark != nil,
+      "benchmark_derived" => benchmark != nil and benchmark.id == nil,
       "user_supplied" => professional,
       "limitations" => limitations(),
       "evidence_counts" => %{
@@ -809,6 +818,7 @@ defmodule Ooll.DeveloperValuation do
         benchmark &&
           %{
             "id" => benchmark.id,
+            "source" => benchmark.source_name,
             "collected_at" => iso(benchmark.collected_at),
             "min" => benchmark.min_amount,
             "max" => benchmark.max_amount
@@ -830,9 +840,20 @@ defmodule Ooll.DeveloperValuation do
     }
   end
 
-  defp build_scenario(params) do
-    with {:ok, role} <- pick(get(params, :role), values(@roles), "software_engineer"),
-         {:ok, seniority} <- pick(get(params, :seniority), values(@seniorities), "mid"),
+  defp build_scenario(params, ev \\ nil) do
+    inference = (ev && ev.roles) || %{}
+    suggested_roles = inference["roles"] || []
+
+    suggested_role =
+      case suggested_roles do
+        [%{"role" => role} | _] -> role
+        _ -> "software_engineer"
+      end
+
+    suggested_seniority = inference["seniority"] || "mid"
+
+    with {:ok, role} <- pick_role(get(params, :role), suggested_role),
+         {:ok, seniority} <- pick_seniority(get(params, :seniority), suggested_seniority),
          {:ok, region} <- pick(get(params, :region), values(@regions), "worldwide"),
          {:ok, currency} <- pick(get(params, :currency), values(@currencies), "USD"),
          {:ok, engagement} <-
@@ -851,6 +872,29 @@ defmodule Ooll.DeveloperValuation do
   end
 
   defp values(options), do: Enum.map(options, fn {_label, value} -> value end)
+
+  defp normalize(nil), do: nil
+  defp normalize(value), do: value |> to_string() |> String.trim()
+
+  defp pick_role(value, suggested) do
+    case normalize(value) do
+      v when v in [nil, "", "auto"] ->
+        {:ok, suggested || "software_engineer"}
+
+      v ->
+        if v in values(@roles), do: {:ok, v}, else: {:error, :invalid_scenario}
+    end
+  end
+
+  defp pick_seniority(value, suggested) do
+    case normalize(value) do
+      v when v in [nil, "", "auto"] ->
+        {:ok, suggested || "mid"}
+
+      v ->
+        if v in values(@seniorities), do: {:ok, v}, else: {:error, :invalid_scenario}
+    end
+  end
 
   defp pick(nil, _allowed, default), do: {:ok, default}
   defp pick("", _allowed, default), do: {:ok, default}

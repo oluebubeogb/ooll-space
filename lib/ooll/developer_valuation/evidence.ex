@@ -4,8 +4,11 @@ defmodule Ooll.DeveloperValuation.Evidence do
   GitHub profile, repository and activity data. No live GitHub call is made.
   Rubric scores are evidence summaries, not skill tests. Stars, followers and
   commit volume are never used as standalone proxies for developer value.
+  The GitHub profile README repository (username/username) and README text are
+  never used as evidence.
   """
 
+  alias Ooll.DeveloperValuation.RoleInference
   alias Ooll.GitHub.Policy
 
   @window_days 180
@@ -62,8 +65,18 @@ defmodule Ooll.DeveloperValuation.Evidence do
   def extract(profile, repos, activities, excluded_ids, professional) do
     now = DateTime.utc_now(:second)
     excluded = MapSet.new(excluded_ids || [])
+    login = String.downcase(profile.login || "")
+    readme_ids = MapSet.new(for r <- repos, profile_readme?(r, login), do: r.id)
 
-    active = Enum.reject(repos, fn r -> r.fork == true or MapSet.member?(excluded, r.id) end)
+    # Activity rows that belong to the profile README repository are ignored
+    # so that README content cannot influence the valuation.
+    activities =
+      Enum.reject(activities, fn a -> MapSet.member?(readme_ids, a.github_repository_id) end)
+
+    active =
+      Enum.reject(repos, fn r ->
+        r.fork == true or MapSet.member?(excluded, r.id) or MapSet.member?(readme_ids, r.id)
+      end)
     recent = Enum.filter(active, fn r -> recent?(r.pushed_at, now, @window_days) end)
     with_desc = Enum.filter(active, fn r -> present?(r.description) end)
 
@@ -289,6 +302,7 @@ defmodule Ooll.DeveloperValuation.Evidence do
           else: []
         ),
         [
+          "The profile README repository (username/username) and README text are excluded from evidence.",
           "Test suites, CI workflows and code review history are not inspected from stored repository metadata.",
           "Private repositories and private work are not visible and are not penalised.",
           "Live demo pages and deployment status are not verified from public metadata."
@@ -343,8 +357,11 @@ defmodule Ooll.DeveloperValuation.Evidence do
         }
       end)
 
+    role_suggestions = RoleInference.infer(active, activities, professional)
+
     %{
       signals: signals,
+      roles: role_suggestions,
       categories: categories_map(scores),
       index: index,
       confidence: confidence,
@@ -361,6 +378,14 @@ defmodule Ooll.DeveloperValuation.Evidence do
       professional: professional
     }
   end
+
+  defp profile_readme?(repo, login) when is_binary(login) and login != "" do
+    name = repo.name |> to_string() |> String.trim() |> String.downcase()
+    full_name = repo.full_name |> to_string() |> String.trim() |> String.downcase()
+    name == login or full_name == "#{login}/#{login}"
+  end
+
+  defp profile_readme?(_repo, _login), do: false
 
   defp signal(category, key, value, explanation, url, observed_at, payload) do
     %{

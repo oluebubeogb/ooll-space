@@ -239,31 +239,54 @@ defmodule Ooll.DeveloperValuationTest do
 
   # ---------------------------------------------------------------- benchmarks and safeguards
 
-  describe "compensation safeguards" do
-    test "never presents a compensation number without a dated, relevant benchmark" do
+  describe "compensation data" do
+    test "uses the dated real-world reference table when no database benchmark exists" do
       user = user_fixture()
       claim!(user)
 
       assert {:ok, v} = DeveloperValuation.generate(user, params())
-      assert v.compensation_min == nil
-      assert v.compensation_max == nil
+      assert is_integer(v.compensation_min) and v.compensation_min > 0
+      assert is_integer(v.compensation_max) and v.compensation_max > v.compensation_min
       assert v.benchmark_id == nil
+      assert v.benchmark_as_of != nil
 
       assert {:ok, report} = DeveloperValuation.report_for(user, v)
-      assert report.structured_report["compensation"]["available"] == false
-      assert report.structured_report["compensation"]["reason"] =~ "withheld"
+      comp = report.structured_report["compensation"]
+      assert comp["available"] == true
+      assert comp["source_name"] =~ "reference"
+      assert comp["currency"] == "NGN"
     end
 
-    test "a benchmark for another currency or region does not match" do
+    test "every region and currency resolves real-world reference data" do
+      for {_rl, region} <- DeveloperValuation.regions(),
+          {_cl, currency} <- DeveloperValuation.currencies() do
+        assert %Ooll.DeveloperValuation.Benchmark{} = b =
+                 Ooll.DeveloperValuation.MarketData.resolve(%{
+                   role: "software_engineer",
+                   seniority: "mid",
+                   region: region,
+                   currency: currency,
+                   engagement: "employee",
+                   basis: "gross"
+                 })
+
+        assert b.min_amount > 0 and b.max_amount >= b.min_amount
+        assert b.median_amount >= b.min_amount and b.median_amount <= b.max_amount
+      end
+    end
+
+    test "a database benchmark for another currency or region is not reused" do
       user = user_fixture()
       claim!(user)
       benchmark!(%{"currency" => "USD", "geography" => "united_states"})
 
       assert {:ok, v} = DeveloperValuation.generate(user, params())
-      assert v.compensation_min == nil
+      assert v.benchmark_id == nil
+      assert {:ok, report} = DeveloperValuation.report_for(user, v)
+      assert report.structured_report["compensation"]["source_name"] != "Test salary survey"
     end
 
-    test "a stale benchmark is withheld" do
+    test "a stale database benchmark is not used and the reference table is used instead" do
       user = user_fixture()
       claim!(user)
 
@@ -272,23 +295,26 @@ defmodule Ooll.DeveloperValuationTest do
       })
 
       assert {:ok, v} = DeveloperValuation.generate(user, params())
-      assert v.compensation_min == nil
+      assert v.compensation_min != nil
       assert v.benchmark_id == nil
       assert {:ok, report} = DeveloperValuation.report_for(user, v)
-      assert report.structured_report["compensation"]["available"] == false
+      assert report.structured_report["compensation"]["available"] == true
+      assert report.structured_report["compensation"]["source_name"] != "Test salary survey"
     end
 
-    test "a pending or rejected benchmark is never used" do
+    test "a pending or rejected database benchmark is never used" do
       user = user_fixture()
       claim!(user)
       benchmark!(%{"quality_status" => "pending"})
 
       assert {:ok, v} = DeveloperValuation.generate(user, params())
-      assert v.compensation_min == nil
+      assert v.benchmark_id == nil
+      assert v.compensation_min != nil
 
       benchmark!(%{"quality_status" => "rejected"})
       assert {:ok, v2} = DeveloperValuation.generate(user, params(%{"seniority" => "senior"}))
-      assert v2.compensation_min == nil
+      assert v2.benchmark_id == nil
+      assert v2.compensation_min != nil
     end
 
     test "a small cohort sample shows the range but does not claim a precise position" do
@@ -368,6 +394,58 @@ defmodule Ooll.DeveloperValuationTest do
       user_rows = Enum.filter(evidence, &(&1.source_type == "user"))
       assert Enum.any?(user_rows, &(&1.signal_key == "years_experience"))
       assert Enum.all?(user_rows, &(&1.evidence_payload["user_supplied"] == true))
+    end
+
+    test "auto-detects likely roles and seniority from repository metadata" do
+      user = user_fixture()
+      claim!(user)
+
+      assert {:ok, v} =
+               DeveloperValuation.generate(user, %{"region" => "nigeria", "currency" => "NGN"})
+
+      assert v.selected_role == "backend_engineer"
+      assert v.seniority in ~w(junior mid senior staff lead)
+      suggested = v.summary["suggested_roles"]
+      assert Enum.any?(suggested, &(&1["role"] == "backend_engineer"))
+      assert v.summary["suggested_seniority"] == v.seniority
+    end
+
+    test "the profile README repository is never used as evidence or for role detection" do
+      user = user_fixture()
+      profile = claim!(user)
+      now = DateTime.utc_now(:second)
+
+      readme = %Ooll.GitHub.Repository{
+        github_repo_id: 999_101,
+        owner_github_user_id: 583_231,
+        name: "octocat",
+        full_name: "octocat/octocat",
+        description: "Machine learning engineer, deep learning expert, pytorch llm",
+        html_url: "https://github.com/octocat/octocat",
+        language: "Python",
+        topics: ["machine-learning", "pytorch", "deep-learning"],
+        stars_count: 500,
+        forks_count: 50,
+        fork: false,
+        archived: false,
+        pushed_at: now,
+        last_synced_at: now
+      }
+
+      readme = Repo.insert!(readme)
+
+      Repo.insert!(%Ooll.GitHub.ProfileRepository{
+        github_profile_id: profile.id,
+        github_repository_id: readme.id,
+        relationship: "owner"
+      })
+
+      assert {:ok, v} =
+               DeveloperValuation.generate(user, %{"region" => "nigeria", "currency" => "NGN"})
+
+      assert v.summary["repository_count"] == 3
+      refute Enum.any?(v.summary["repositories"], &(&1["full_name"] == "octocat/octocat"))
+      assert v.selected_role != "ml_engineer"
     end
 
     test "forks, excluded repositories and excluded evidence do not count" do
