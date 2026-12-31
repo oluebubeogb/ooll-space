@@ -32,7 +32,20 @@ defmodule OollWeb.Layouts do
     <%= case @shell do %>
       <% :feed -> %>
         <div class="shell">
-          <div class="sticky-col"><.sidenav active={@active} nav={@nav} user={@user} /></div>
+          <div class="sticky-col sidenav-col">
+            <div class="sidenav-shell">
+              <.sidenav active={@active} nav={@nav} user={@user} />
+              <button
+                type="button"
+                class="nav-collapse-btn"
+                data-nav-toggle
+                aria-label="Collapse or expand menu"
+                title="Collapse or expand menu"
+              >
+                <.ico name="chevleft" />
+              </button>
+            </div>
+          </div>
           <main class={@main_class} id="main">{render_slot(@inner_block)}</main>
           <aside :if={@rail != []} class="rail sticky-col">{render_slot(@rail)}</aside>
         </div>
@@ -42,13 +55,39 @@ defmodule OollWeb.Layouts do
           <aside :if={@rail != []} class="rail sticky-col">{render_slot(@rail)}</aside>
         </div>
       <% :page -> %>
-        <div class="shell" style="grid-template-columns:220px minmax(0,1fr)">
-          <div class="sticky-col"><.sidenav active={@active} nav={@nav} user={@user} /></div>
+        <div class="shell shell-page">
+          <div class="sticky-col sidenav-col">
+            <div class="sidenav-shell">
+              <.sidenav active={@active} nav={@nav} user={@user} />
+              <button
+                type="button"
+                class="nav-collapse-btn"
+                data-nav-toggle
+                aria-label="Collapse or expand menu"
+                title="Collapse or expand menu"
+              >
+                <.ico name="chevleft" />
+              </button>
+            </div>
+          </div>
           <main class={@main_class} id="main">{render_slot(@inner_block)}</main>
         </div>
       <% shell when shell in [:space, :dm] -> %>
         <div class={if shell == :space, do: "shell-sp", else: "shell-dm"}>
-          <div class="sticky-col"><.sidenav active={@active} nav={@nav} user={@user} /></div>
+          <div class="sticky-col sidenav-col">
+            <div class="sidenav-shell">
+              <.sidenav active={@active} nav={@nav} user={@user} />
+              <button
+                type="button"
+                class="nav-collapse-btn"
+                data-nav-toggle
+                aria-label="Collapse or expand menu"
+                title="Collapse or expand menu"
+              >
+                <.ico name="chevleft" />
+              </button>
+            </div>
+          </div>
           <aside class={["sticky-col", @side_class]}>{render_slot(@side)}</aside>
           <main class={@main_class} id="main">{render_slot(@inner_block)}</main>
           <aside :if={@rail != []} class="rail sticky-col">{render_slot(@rail)}</aside>
@@ -172,7 +211,7 @@ defmodule OollWeb.Layouts do
   def sidenav(assigns) do
     ~H"""
     <nav class="sidenav" aria-label="Main">
-      <div class="nav-section"><.ico name="layout" class="icon-14" /> Browse</div>
+      <div class="nav-section"><.ico name="layout" class="icon-14" /><span class="nav-text">Browse</span></div>
       <.nav_link to={~p"/"} icon="home" label="For you" active={@active == "home"} />
       <.nav_link
         to={~p"/trending"}
@@ -183,7 +222,7 @@ defmodule OollWeb.Layouts do
       />
       <.nav_link to={~p"/genres"} icon="grid" label="Genres" active={@active == "genres"} />
       <.nav_link to={~p"/discover"} icon="compass" label="Discover" active={@active == "discover"} />
-      <div class="nav-section"><.ico name="users" class="icon-14" /> Connect</div>
+      <div class="nav-section"><.ico name="users" class="icon-14" /><span class="nav-text">Connect</span></div>
       <.nav_link
         to={~p"/spaces"}
         icon="spaces"
@@ -200,7 +239,7 @@ defmodule OollWeb.Layouts do
       />
       <.nav_link to={~p"/saved"} icon="bookmark" label="Saved" active={@active == "saved"} />
       <.nav_link to={~p"/teams"} icon="briefcase" label="Teams" active={@active == "teams"} />
-      <div class="nav-section"><.ico name="user" class="icon-14" /> You</div>
+      <div class="nav-section"><.ico name="user" class="icon-14" /><span class="nav-text">You</span></div>
       <.nav_link
         :if={@user}
         to={~p"/u/#{@user.username}"}
@@ -216,7 +255,7 @@ defmodule OollWeb.Layouts do
         label="Admin"
         active={@active == "admin"}
       />
-      <div class="nav-section">Legal</div>
+      <div class="nav-section"><span class="nav-text">Legal</span></div>
       <.nav_link to={~p"/terms"} icon="note" label="Terms" active={@active == "terms"} />
       <.nav_link to={~p"/privacy"} icon="shield" label="Privacy" active={@active == "privacy"} />
     </nav>
@@ -232,8 +271,15 @@ defmodule OollWeb.Layouts do
 
   defp nav_link(assigns) do
     ~H"""
-    <.link navigate={@to} class={@active && "active"} aria-current={@active && "page"}>
-      <.ico name={@icon} /> {@label}
+    <.link
+      navigate={@to}
+      class={@active && "active"}
+      aria-current={@active && "page"}
+      aria-label={@label}
+      title={@label}
+    >
+      <.ico name={@icon} />
+      <span class="nav-text">{@label}</span>
       <span :if={@count && @count > 0} class="nav-count">{@count}</span>
       <span :if={@badge && @badge > 0} class="nav-badge">{@badge}</span>
     </.link>

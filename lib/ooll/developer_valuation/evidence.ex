@@ -78,10 +78,19 @@ defmodule Ooll.DeveloperValuation.Evidence do
         r.fork == true or MapSet.member?(excluded, r.id) or MapSet.member?(readme_ids, r.id)
       end)
     recent = Enum.filter(active, fn r -> recent?(r.pushed_at, now, @window_days) end)
-    with_desc = Enum.filter(active, fn r -> present?(r.description) end)
+    with_desc = Enum.filter(active, fn r -> meaningful_description?(r.description) end)
+
+    quality_recent =
+      Enum.filter(recent, fn r ->
+        meaningful_description?(r.description) or (r.topics || []) != []
+      end)
 
     documented =
-      Enum.filter(active, fn r -> present?(r.description) and (r.topics || []) != [] end)
+      Enum.filter(active, fn r ->
+        meaningful_description?(r.description) and (r.topics || []) != []
+      end)
+
+    commits = total_commits(activities)
 
     practice =
       Enum.filter(active, fn r ->
@@ -115,19 +124,22 @@ defmodule Ooll.DeveloperValuation.Evidence do
     scores = %{
       "project_depth" =>
         weighted([
-          {0.4, ratio(length(with_desc), 4)},
-          {0.3, ratio(length(documented), 4)},
-          {0.3, ratio(length(recent), 3)}
+          {0.4, ratio(length(with_desc), 5)},
+          {0.25, ratio(length(documented), 4)},
+          {0.15, ratio(length(quality_recent), 3)},
+          {0.2, ratio(commits, 60)}
         ]),
       "engineering_practice" =>
         weighted([
-          {0.5, ratio(n_releases, 3)},
-          {0.5, ratio(length(practice), 3)}
+          {0.45, ratio(n_releases, 4)},
+          {0.35, ratio(length(practice), 3)},
+          {0.2, ratio(commits, 60)}
         ]),
       "consistency" =>
         weighted([
-          {0.6, ratio(active_months, 6)},
-          {0.4, ratio(length(recent), 3)}
+          {0.4, ratio(active_months, 6)},
+          {0.25, ratio(length(quality_recent), 3)},
+          {0.35, ratio(commits, 60)}
         ]),
       "technical_breadth" =>
         weighted([
@@ -136,13 +148,14 @@ defmodule Ooll.DeveloperValuation.Evidence do
         ]),
       "open_source" =>
         weighted([
-          {0.6, ratio(n_releases, 2)},
+          {0.6, ratio(n_releases, 4)},
           {0.4, ratio(length(forked), 2)}
         ]),
       "product_evidence" =>
         weighted([
           {0.5, ratio(length(documented), 4)},
-          {0.5, ratio(n_releases, 2)}
+          {0.35, ratio(n_releases, 4)},
+          {0.15, ratio(commits, 60)}
         ])
     }
 
@@ -156,11 +169,15 @@ defmodule Ooll.DeveloperValuation.Evidence do
         signal(
           "project_depth",
           "described_repositories",
-          ratio(length(with_desc), 4),
-          "#{length(with_desc)} public repositories have a description (target: 4).",
+          ratio(length(with_desc), 5),
+          "#{length(with_desc)} public repositories have a meaningful description (at least 20 characters and 3 words, target: 5).",
           profile.html_url,
           now,
-          %{"public_repositories" => n_active, "with_description" => length(with_desc)}
+          %{
+            "public_repositories" => n_active,
+            "with_description" => length(with_desc),
+            "with_meaningful_description" => length(with_desc)
+          }
         ),
         signal(
           "project_depth",
@@ -174,20 +191,32 @@ defmodule Ooll.DeveloperValuation.Evidence do
         signal(
           "project_depth",
           "recent_repositories",
-          ratio(length(recent), 3),
-          "#{length(recent)} public repositories had a push in the last #{@window_days} days.",
+          ratio(length(quality_recent), 3),
+          "#{length(quality_recent)} public repositories with a meaningful description or topics had a push in the last #{@window_days} days.",
           profile.html_url,
           now,
-          %{"recent_repositories" => length(recent)}
+          %{
+            "recent_repositories" => length(recent),
+            "recent_quality_repositories" => length(quality_recent)
+          }
         ),
         signal(
           "engineering_practice",
           "release_discipline",
-          ratio(n_releases, 3),
-          "#{n_releases} public releases are stored for this profile.",
+          ratio(n_releases, 4),
+          "#{n_releases} public releases are stored for this profile (target: 4).",
           release_url,
           release_time,
           release_payload
+        ),
+        signal(
+          "consistency",
+          "commit_activity",
+          ratio(commits, 60),
+          "#{commits} commit(s) are recorded in stored activity events (target: 60).",
+          profile.html_url,
+          now,
+          %{"commits" => commits}
         ),
         signal(
           "engineering_practice",
@@ -255,8 +284,8 @@ defmodule Ooll.DeveloperValuation.Evidence do
         signal(
           "product_evidence",
           "versioned_releases",
-          ratio(n_releases, 2),
-          "#{n_releases} versioned release(s) are stored.",
+          ratio(n_releases, 4),
+          "#{n_releases} versioned release(s) are stored (target: 4).",
           release_url,
           release_time,
           release_payload
@@ -507,6 +536,29 @@ defmodule Ooll.DeveloperValuation.Evidence do
   defp present?(""), do: false
   defp present?(s) when is_binary(s), do: String.trim(s) != ""
   defp present?(_), do: false
+
+  # A short placeholder description is not real project documentation.
+  defp meaningful_description?(desc) when is_binary(desc) do
+    text = String.trim(desc)
+    String.length(text) >= 20 and length(String.split(text, ~r/\s+/, trim: true)) >= 3
+  end
+
+  defp meaningful_description?(_), do: false
+
+  defp total_commits(activities) when is_list(activities) do
+    Enum.reduce(activities, 0, fn
+      %{event_type: "pushed", payload: %{"count" => c}}, acc when is_integer(c) and c > 0 ->
+        acc + c
+
+      %{event_type: "pushed"}, acc ->
+        acc + 1
+
+      _, acc ->
+        acc
+    end)
+  end
+
+  defp total_commits(_), do: 0
 
   defp latest_release_url([a | _]), do: a.source_url
   defp latest_release_url(_), do: nil

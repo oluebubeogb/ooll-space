@@ -93,6 +93,8 @@ defmodule OollWeb.Icons do
       ~S|<path d="m4.5 12 5 5 10-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>|,
     "chevdown" =>
       ~S|<path d="m6 10 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>|,
+    "chevleft" =>
+      ~S|<path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>|,
     "chevup" =>
       ~S|<path d="m6 14 6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>|,
     "clock" =>

@@ -485,7 +485,12 @@ defmodule OollWeb.MeetingLive do
               </p>
             </section>
           <% @meeting.status == "live" -> %>
-            <div class="fgrid two" style="margin-top:12px;align-items:start">
+            <div
+              id="meeting-live"
+              phx-hook="AutoCollapseNav"
+              class="fgrid two"
+              style="margin-top:12px;align-items:start"
+            >
               <section class="panel" style="padding:14px">
                 <div class="rail-head" style="padding:0 0 8px">
                   <.hlabel icon="mic">Audio meeting</.hlabel>

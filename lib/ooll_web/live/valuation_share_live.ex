@@ -62,7 +62,6 @@ defmodule OollWeb.ValuationShareLive do
           <ValuationReport.portfolio_review r={@report} />
           <ValuationReport.market_comparison r={@report} />
           <ValuationReport.growth_plan r={@report} />
-          <ValuationReport.history rows={@report["valuation_history"] || []} />
 
           <section class="card disc-panel val-section">
             <div class="rail-head">

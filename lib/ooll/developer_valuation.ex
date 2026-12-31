@@ -919,12 +919,32 @@ defmodule Ooll.DeveloperValuation do
 
   def delete_history(%User{} = user) do
     ids = Repo.all(from v in Valuation, where: v.ooll_user_id == ^user.id, select: v.id)
+    delete_valuation_ids(ids)
+    :ok
+  end
+
+  @doc "Owner deletes one valuation snapshot and its reports."
+  def delete_snapshot(%User{} = user, snapshot_id) do
+    case Repo.get(Valuation, to_int(snapshot_id)) do
+      nil ->
+        {:error, :not_found}
+
+      %Valuation{} = v ->
+        if owner?(user, v) do
+          delete_valuation_ids([v.id])
+          :ok
+        else
+          {:error, :forbidden}
+        end
+    end
+  end
+
+  defp delete_valuation_ids(ids) do
     SnapshotStore.delete_for_valuations(ids)
     Repo.delete_all(from r in Report, where: r.valuation_id in ^ids)
     Repo.delete_all(from f in Feedback, where: f.valuation_id in ^ids)
     Repo.delete_all(from e in ValuationEvidence, where: e.valuation_id in ^ids)
     Repo.delete_all(from v in Valuation, where: v.id in ^ids)
-    :ok
   end
 
   def submit_feedback(%User{} = user, %Valuation{} = valuation, attrs) when is_map(attrs) do

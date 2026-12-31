@@ -316,6 +316,20 @@ defmodule OollWeb.ValuationLive do
      |> put_flash(:info, "Valuation history deleted.")}
   end
 
+  def handle_event("delete_history_row", %{"id" => id}, socket) do
+    case DeveloperValuation.delete_snapshot(socket.assigns.user, id) do
+      :ok ->
+        {:noreply,
+         socket
+         |> assign(share_url: nil)
+         |> load()
+         |> put_flash(:info, "Valuation snapshot deleted.")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, error_message(reason))}
+    end
+  end
+
   def handle_event("feedback", %{"feedback" => feedback}, socket) do
     case socket.assigns.valuation do
       nil ->
@@ -430,6 +444,7 @@ defmodule OollWeb.ValuationLive do
     do: "Choose a valid role, seniority, region, currency, engagement type and basis."
 
   defp error_message(:no_valuation), do: "Generate an estimate first."
+  defp error_message(:not_found), do: "Snapshot not found."
   defp error_message(:refresh_disabled), do: "Refresh is turned off. Turn it on in Controls first."
   defp error_message(:disabled), do: "Developer valuation is turned off."
   defp error_message(:calculate_failed), do: "The calculation failed. Try again in a minute."
@@ -1000,7 +1015,7 @@ defmodule OollWeb.ValuationLive do
   defp render_history(assigns) do
     ~H"""
     <%= if @premium do %>
-      <ValuationReport.history rows={@report["valuation_history"] || []} />
+      <ValuationReport.history rows={@report["valuation_history"] || []} can_delete={true} />
     <% else %>
       <%= locked_notice(assigns, "Valuation history", "Premium keeps dated snapshots with the methodology version and explains what changed.") %>
     <% end %>

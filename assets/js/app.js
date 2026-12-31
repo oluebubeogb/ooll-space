@@ -61,6 +61,33 @@ document.addEventListener("click", async e => {
   else if (await copyText(url)) { btn.classList.add("copied"); setTimeout(() => btn.classList.remove("copied"), 1600) }
 })
 
+// ---------- Collapsible sidenav ----------
+function setNavCollapsed(collapsed, persist) {
+  document.documentElement.classList.toggle("nav-collapsed", collapsed)
+  if (persist) {
+    try {
+      if (collapsed) localStorage.setItem("ooll:nav-collapsed", "1")
+      else localStorage.removeItem("ooll:nav-collapsed")
+    } catch (_e) {}
+  }
+}
+try { if (localStorage.getItem("ooll:nav-collapsed") === "1") setNavCollapsed(true, false) } catch (_e) {}
+document.addEventListener("click", e => {
+  const btn = e.target.closest("[data-nav-toggle]")
+  if (!btn) return
+  setNavCollapsed(!document.documentElement.classList.contains("nav-collapsed"), true)
+})
+
+// Collapse the sidebar while a meeting is live, then restore the user choice.
+Hooks.AutoCollapseNav = {
+  mounted() { setNavCollapsed(true, false) },
+  destroyed() {
+    let saved = false
+    try { saved = localStorage.getItem("ooll:nav-collapsed") === "1" } catch (_e) {}
+    setNavCollapsed(saved, false)
+  }
+}
+
 // ---------- Theme ----------
 document.addEventListener("click", e => {
   if (!e.target.closest("[data-theme-toggle]")) return

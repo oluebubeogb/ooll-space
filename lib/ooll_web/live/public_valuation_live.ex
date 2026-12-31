@@ -171,6 +171,30 @@ defmodule OollWeb.PublicValuationLive do
   end
 
   @impl true
+  def handle_event("delete_history_row", %{"id" => id}, socket) do
+    case socket.assigns[:current_scope] do
+      %{user: user} when not is_nil(user) ->
+        case DeveloperValuation.delete_snapshot(user, id) do
+          :ok ->
+            {:noreply,
+             socket
+             |> assign(page_title: "Developer valuation")
+             |> load_subject(socket.assigns.subject_username)
+             |> put_flash(:info, "Snapshot deleted.")}
+
+          {:error, :forbidden} ->
+            {:noreply, put_flash(socket, :error, "You can only delete your own valuation history.")}
+
+          _ ->
+            {:noreply, put_flash(socket, :error, "Snapshot not found.")}
+        end
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Log in as the owner to delete history.")}
+    end
+  end
+
+  @impl true
   def render(assigns) do
     preview =
       if is_map(assigns.report) and assigns.report != %{} do
@@ -204,9 +228,6 @@ defmodule OollWeb.PublicValuationLive do
               <.ico name="back" class="icon-12" /> Profile
             </.link>
             <.hlabel icon="chart" tag="h1" class="disc-title">Developer valuation</.hlabel>
-            <p class="t-sm muted" style="margin-top:2px">
-              Developer Market Estimate for @{@subject_username}: an estimate from public portfolio evidence and dated market reference data. It is not a salary offer, a skill test or a measure of human worth.
-            </p>
           </div>
           <div class="row gap6" style="flex-wrap:wrap;align-items:center">
             <span :if={@mode == :stored} class="tag tag-live">
@@ -230,14 +251,6 @@ defmodule OollWeb.PublicValuationLive do
             </p>
           </section>
         <% else %>
-          <%= if @mode == :stored do %>
-            <section class="card disc-panel" style="margin-top:14px">
-              <p class="t-sm fg2">
-                This is the valuation @{@owner.username} generated on their own account. It is shown as they produced it.
-              </p>
-            </section>
-          <% end %>
-
           <%= if @mode == :no_profile do %>
             <section class="card disc-panel" style="margin-top:12px">
               <.hlabel icon="gh">No GitHub profile linked</.hlabel>
@@ -301,7 +314,6 @@ defmodule OollWeb.PublicValuationLive do
               <ValuationReport.portfolio_review r={@report} />
               <ValuationReport.market_comparison r={@report} />
               <ValuationReport.growth_plan r={@report} />
-              <ValuationReport.history rows={@report["valuation_history"] || []} />
             <% else %>
               <section class="card disc-panel val-section">
                 <div class="rail-head">
@@ -357,10 +369,17 @@ defmodule OollWeb.PublicValuationLive do
             </section>
           <% end %>
         <% end %>
+
+        <%= if @mode == :stored and owner_viewer?(@owner, @current_scope) and @report != %{} do %>
+          <ValuationReport.history rows={@report["valuation_history"] || []} can_delete={true} />
+        <% end %>
       </div>
     </Layouts.app>
     """
   end
+
+  defp owner_viewer?(%{id: id}, %{user: %{id: id}}), do: true
+  defp owner_viewer?(_, _), do: false
 
   attr :id, :string, required: true
   attr :name, :string, required: true

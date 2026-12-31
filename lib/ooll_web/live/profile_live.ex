@@ -32,13 +32,21 @@ defmodule OollWeb.ProfileLive do
     built = Projects.projects_built_by(user)
     contributing = Projects.projects_contributing(user)
 
+    gh_owned =
+      case Discovery.claimed_profile_for_user(user.id) do
+        nil -> nil
+        profile -> Ooll.Repo.preload(profile, :repositories)
+      end
+
     {:ok,
      socket
      |> assign(
        user: user,
        gh: nil,
        me?: viewer && viewer.id == user.id,
-       gh_owned: Discovery.claimed_profile_for_user(user.id),
+       gh_owned: gh_owned,
+       gh_repos: (gh_owned && gh_owned.repositories) || [],
+       repo_query: "",
        public_summary: Ooll.DeveloperValuation.public_summary(user.id),
        built: built,
        contributing: contributing,
@@ -68,6 +76,8 @@ defmodule OollWeb.ProfileLive do
        built: [],
        contributing: [],
        heat: nil,
+       gh_repos: profile.repositories || [],
+       repo_query: "",
        page_title: "#{profile.name || profile.login} (@#{profile.login})",
        offset: 0,
        more: false,
@@ -133,6 +143,10 @@ defmodule OollWeb.ProfileLive do
      socket |> assign(report_open: false) |> put_flash(:info, "Thanks, an admin will review it.")}
   end
 
+  def handle_event("repo-search", %{"q" => q}, socket) when is_binary(q) do
+    {:noreply, assign(socket, :repo_query, String.slice(q, 0, 80))}
+  end
+
   def handle_event("load-more", _, %{assigns: %{gh: gh}} = socket) when is_map(gh),
     do: {:noreply, socket}
 
@@ -167,7 +181,7 @@ defmodule OollWeb.ProfileLive do
   @impl true
   def render(%{gh: %{} = _} = assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} nav={@nav} shell={:two}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} nav={@nav} active="profile">
       <section class="card profile-card">
         <div class="profile-head">
           <span class="av av-lg av-c0"><img src={@gh.avatar_url} alt="" /></span>
@@ -180,6 +194,11 @@ defmodule OollWeb.ProfileLive do
             </div>
             <div :if={@gh.claimed_by_user_id} class="row gap6 mt6" style="flex-wrap:wrap">
               <span class="tag tag-live">Claimed</span>
+              <a
+                :if={@gh.claimed_by}
+                class="t-xs"
+                href={~p"/u/#{@gh.claimed_by.username}"}
+              >Ooll profile</a>
             </div>
           </div>
         </div>
@@ -190,46 +209,58 @@ defmodule OollWeb.ProfileLive do
         >
           {@gh.bio}
         </p>
-        <div class="row gap8" style="padding:0 16px 12px;flex-wrap:wrap">
+        <div class="profile-actions-grid">
           <a
-            class="btn btn-soft"
+            class="btn btn-soft profile-action"
             href={@gh.html_url}
             target="_blank"
             rel="noopener noreferrer"
-          ><.ico name="gh" class="icon-14" /> GitHub profile</a>
-          <a
-            :if={@gh.claimed_by}
-            class="btn btn-soft"
-            href={~p"/u/#{@gh.claimed_by.username}"}
-          ><.ico name="user" class="icon-14" /> Ooll profile</a>
-          <.link navigate={~p"/u/#{@gh.login}/valuation"} class="btn btn-soft">
-            <.ico name="chart" class="icon-14" /> Valuation
-          </.link>
-        </div>
-        <div class="profile-actions">
+            data-label="GitHub profile"
+            aria-label="GitHub profile"
+            title="GitHub profile"
+          ><.ico name="gh" class="icon-14" /><span class="pa-label">GitHub profile</span></a>
+          <.link
+            navigate={~p"/u/#{@gh.login}/valuation"}
+            class="btn btn-soft profile-action"
+            data-label="Valuation"
+            aria-label="Valuation"
+            title="Valuation"
+          ><.ico name="chart" class="icon-14" /><span class="pa-label">Valuation</span></.link>
           <%= if is_nil(@gh.claimed_by_user_id) do %>
             <%= if @current_scope && @current_scope.user do %>
-              <.link href={~p"/auth/github/claim/#{@gh.id}"} class="btn btn-primary btn-lg">
-                <.ico name="gh" class="icon-14" /> Claim this profile
-              </.link>
+              <.link
+                href={~p"/auth/github/claim/#{@gh.id}"}
+                class="btn btn-primary profile-action"
+                data-label="Claim this profile"
+                aria-label="Claim this profile"
+                title="Claim this profile"
+              ><.ico name="gh" class="icon-14" /><span class="pa-label">Claim</span></.link>
             <% else %>
-              <.link navigate={~p"/users/log-in"} class="btn btn-primary btn-lg">
-                <.ico name="gh" class="icon-14" /> Log in to claim
-              </.link>
+              <.link
+                navigate={~p"/users/log-in"}
+                class="btn btn-primary profile-action"
+                data-label="Log in to claim"
+                aria-label="Log in to claim"
+                title="Log in to claim"
+              ><.ico name="gh" class="icon-14" /><span class="pa-label">Claim</span></.link>
             <% end %>
           <% else %>
-            <.link navigate={~p"/users/settings"} class="btn btn-ghost btn-lg">
-              <.ico name="settings" class="icon-14" /> Manage profile
-            </.link>
+            <.link
+              navigate={~p"/users/settings"}
+              class="btn btn-ghost profile-action"
+              data-label="Manage profile"
+              aria-label="Manage profile"
+              title="Manage profile"
+            ><.ico name="settings" class="icon-14" /><span class="pa-label">Manage</span></.link>
           <% end %>
-        </div>
-        <p class="t-xs muted" style="padding:0 16px 12px">
-          Claiming confirms you control this GitHub account. It does not add the verified check. This profile uses public GitHub data only.
-        </p>
-        <div style="padding:0 16px 12px">
-          <button type="button" class="btn btn-ghost" style="height:30px" phx-click="toggle-report">
-            <.ico name="flag" class="icon-14" /> Report or request removal
-          </button>
+          <button
+            type="button"
+            class="btn btn-ghost profile-action"
+            phx-click="toggle-report"
+            data-label="Report or remove"
+            aria-label="Report or remove"
+            title="Report or remove"
+          ><.ico name="flag" class="icon-14" /><span class="pa-label">Report</span></button>
         </div>
         <div class="profile-stats">
           <div class="stat-box">
@@ -241,36 +272,7 @@ defmodule OollWeb.ProfileLive do
         </div>
       </section>
 
-      <section class="card" style="margin:12px 0">
-        <div class="between row">
-          <.hlabel icon="gh">Public repositories</.hlabel><span class="mono muted">{length(
-            @gh.repositories
-          )}</span>
-        </div>
-        <div class="proj-list" style="padding:0 14px;gap:10px">
-          <article
-            :for={r <- @gh.repositories}
-            class="card mini-proj"
-            style="box-shadow:none"
-          >
-            <div class="row between">
-              <h3 style="font-size:15px;font-weight:600">
-                <a
-                  class="stretch"
-                  href={r.html_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >{r.name}</a>
-              </h3><span :if={r.language} class="tag">{r.language}</span>
-            </div>
-            <p :if={r.description} class="t-sm fg2 mt4 clamp-2">{r.description}</p>
-            <div class="pstats" style="margin-top:8px">
-              ★ {num(r.stars_count)}<span :if={r.topics != []}> · {Enum.take(r.topics, 4) |> Enum.map_join(" ", &"##{&1}")}</span>
-            </div>
-          </article>
-        </div>
-        <p :if={@gh.repositories == []} class="empty">No public repositories imported yet.</p>
-      </section>
+      <.repos_card repos={@gh_repos} query={@repo_query} />
 
       <div :if={@report_open} class="modal-root">
         <div class="modal-backdrop" phx-click="toggle-report"></div>
@@ -296,6 +298,24 @@ defmodule OollWeb.ProfileLive do
           </.form>
         </div>
       </div>
+
+      <:rail>
+        <section class="card rail-card">
+          <div class="rail-head">
+            <.hlabel icon="package">Built</.hlabel><span class="mono muted">0</span>
+          </div>
+          <p class="t-sm muted">No projects yet.</p>
+        </section>
+        <section class="card rail-card">
+          <div class="rail-head">
+            <.hlabel icon="share">Share</.hlabel>
+          </div>
+          <.share_row
+            url={"#{base_url()}/u/#{@gh.login}"}
+            title={"#{@gh.name || @gh.login} on ooll.space"}
+          />
+        </section>
+      </:rail>
     </Layouts.app>
     """
   end
@@ -352,6 +372,16 @@ defmodule OollWeb.ProfileLive do
           ] || host(l["url"])}</a>
         </div>
         <div class="profile-actions">
+          <a
+            :if={@gh_owned}
+            class="btn btn-soft btn-lg"
+            href={@gh_owned.html_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub profile"
+            title="GitHub profile"
+            style="padding:0 10px"
+          ><.ico name="gh" class="icon-14" /></a>
           <%= if @me? do %>
             <.link navigate={~p"/users/settings"} class="btn btn-ghost btn-lg"><.ico
               name="edit"
@@ -391,6 +421,9 @@ defmodule OollWeb.ProfileLive do
           </div>
           <div class="stat-box">
             <div class="n">{length(@built) + length(@contributing)}</div><div class="l">Projects</div>
+          </div>
+          <div :if={@gh_owned} class="stat-box">
+            <div class="n">{num(@gh_owned.public_repos || length(@gh_repos))}</div><div class="l">Public repos</div>
           </div>
         </div>
       </section>
@@ -479,6 +512,8 @@ defmodule OollWeb.ProfileLive do
       </div>
       <.endless more={@more} empty={@empty} empty_text={"#{@user.name} hasn't posted an input yet."} />
 
+      <.repos_card :if={@gh_owned} repos={@gh_repos} query={@repo_query} />
+
       <:rail>
         <section class="card rail-card">
           <div class="rail-head">
@@ -511,4 +546,73 @@ defmodule OollWeb.ProfileLive do
   end
 
   defp extra_skills(user), do: (user.skills || []) -- (user.roles || [])
+
+  attr :repos, :list, required: true
+  attr :query, :string, default: ""
+
+  defp repos_card(assigns) do
+    visible = filter_repos(assigns.repos, assigns.query) |> Enum.take(10)
+    assigns = assign(assigns, visible: visible, total: length(assigns.repos))
+
+    ~H"""
+    <section class="card repo-card">
+      <div class="rail-head">
+        <.hlabel icon="gh">Public repositories</.hlabel>
+        <span class="mono t-xs muted">
+          {if @query != "", do: "#{length(@visible)} of #{@total}", else: length(@visible)}
+        </span>
+      </div>
+      <form phx-change="repo-search" phx-submit="repo-search" class="repo-search">
+        <input
+          type="search"
+          name="q"
+          value={@query}
+          placeholder="Search repositories…"
+          phx-debounce="150"
+          aria-label="Search public repositories"
+        />
+      </form>
+      <div class="proj-list" style="padding:0;gap:10px">
+        <article :for={r <- @visible} class="card mini-proj" style="box-shadow:none">
+          <div class="row between">
+            <h3 style="font-size:15px;font-weight:600">
+              <a
+                class="stretch"
+                href={r.html_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >{r.name}</a>
+            </h3><span :if={r.language} class="tag">{r.language}</span>
+          </div>
+          <p :if={r.description} class="t-sm fg2 mt4 clamp-2">{r.description}</p>
+          <div class="pstats" style="margin-top:8px">
+            ★ {num(r.stars_count)}<span :if={r.topics != []}> · {Enum.take(r.topics, 4) |> Enum.map_join(" ", &"##{&1}")}</span>
+          </div>
+        </article>
+      </div>
+      <p :if={@repos == []} class="empty">No public repositories imported yet.</p>
+      <p :if={@repos != [] and @visible == []} class="empty">
+        No repositories match that search.
+      </p>
+    </section>
+    """
+  end
+
+  defp filter_repos(repos, query) do
+    q = query |> to_string() |> String.trim() |> String.downcase()
+
+    if q == "" do
+      repos
+    else
+      Enum.filter(repos, fn r ->
+        text =
+          [r.name, r.full_name, r.description, r.language]
+          |> Enum.reject(&(&1 in [nil, ""]))
+          |> Enum.join(" ")
+          |> String.downcase()
+
+        String.contains?(text, q)
+      end)
+    end
+  end
 end

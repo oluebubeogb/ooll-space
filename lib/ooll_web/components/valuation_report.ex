@@ -249,6 +249,7 @@ defmodule OollWeb.ValuationReport do
   end
 
   attr :rows, :list, required: true
+  attr :can_delete, :boolean, default: false
 
   def history(assigns) do
     ~H"""
@@ -260,7 +261,7 @@ defmodule OollWeb.ValuationReport do
       <div class="table-wrap">
         <table class="table disc-table">
           <thead>
-            <tr><th>Date</th><th>Scenario</th><th>Index</th><th>Confidence</th><th>Range</th><th>Method</th><th>What changed</th></tr>
+            <tr><th>Date</th><th>Scenario</th><th>Index</th><th>Confidence</th><th>Range</th><th>Method</th><th>What changed</th><th :if={@can_delete}></th></tr>
           </thead>
           <tbody>
             <tr :for={h <- @rows}>
@@ -273,6 +274,20 @@ defmodule OollWeb.ValuationReport do
               </td>
               <td class="mono t-xs">v{h["methodology_version"]}</td>
               <td class="t-xs muted">{h["changes"] || "—"}</td>
+              <td :if={@can_delete}>
+                <button
+                  type="button"
+                  class="btn btn-ghost"
+                  style="height:26px;padding:0 8px"
+                  phx-click="delete_history_row"
+                  phx-value-id={h["id"]}
+                  data-confirm="Delete this valuation snapshot?"
+                  aria-label="Delete snapshot"
+                  title="Delete snapshot"
+                >
+                  <.ico name="trash" class="icon-14" />
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>

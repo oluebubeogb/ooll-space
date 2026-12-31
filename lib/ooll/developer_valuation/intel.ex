@@ -4,7 +4,7 @@ defmodule Ooll.DeveloperValuation.Intel do
   and hiring signal. It combines stored repository metadata with optional live
   GitHub context (source file names, merged pull requests, fork commits).
   Missing evidence is marked "Insufficient public evidence" and never invented.
-  Commit counts are never used as a productivity metric.
+  Commit counts are only a small corroborating activity signal, never a standalone productivity metric.
   """
 
   @competencies [
@@ -537,31 +537,44 @@ defmodule Ooll.DeveloperValuation.Intel do
 
   defp score_product(originals, activities, prs, _source, now, _live?) do
     n = length(originals)
-    recent = Enum.count(originals, fn r -> recent?(r.pushed_at, now, 180) end)
-    documented = Enum.count(originals, fn r -> present?(r.description) and (r.topics || []) != [] end)
+    commits = total_commits(activities)
+
+    recent =
+      Enum.count(originals, fn r ->
+        recent?(r.pushed_at, now, 180) and
+          (meaningful_description?(r.description) or (r.topics || []) != [])
+      end)
+
+    documented =
+      Enum.count(originals, fn r ->
+        meaningful_description?(r.description) and (r.topics || []) != []
+      end)
+
     releases = Enum.count(activities, fn a -> a.event_type == "release" end)
     pr_n = length(prs)
 
-    if recent == 0 and documented == 0 and releases == 0 and pr_n == 0 do
+    if recent == 0 and documented == 0 and releases == 0 and pr_n == 0 and commits == 0 do
       insufficient("problem_solving_product", "low")
     else
       base =
         combine([
-          {0.35, ratio(documented, 4)},
-          {0.3, ratio(recent, 3)},
-          {0.2, ratio(releases, 3)},
-          {0.15, ratio(pr_n, 3)}
+          {0.3, ratio(documented, 4)},
+          {0.2, ratio(recent, 3)},
+          {0.25, ratio(releases, 4)},
+          {0.15, ratio(commits, 60)},
+          {0.1, ratio(pr_n, 3)}
         ]) || 0
 
-      score = min(100, base + min(Enum.count([recent > 0, documented > 0, releases > 0, pr_n > 0], & &1) * 5, 15))
+      score = min(100, base + min(Enum.count([recent > 0, documented > 0, releases > 0, commits >= 10, pr_n > 0], & &1) * 4, 12))
       # Expose merged PR credit even when no repositories exist.
       score = if n == 0 and pr_n > 0, do: max(score, 30), else: score
 
       evidence =
         [
-          "#{recent} public repositor#{if recent == 1, do: "y", else: "ies"} pushed in the last 180 days.",
+          "#{recent} public repositor#{if recent == 1, do: "y", else: "ies"} with a meaningful description or topics were pushed in the last 180 days.",
           if(releases > 0, do: "#{releases} release(s) published.", else: nil),
           if(documented > 0, do: "#{documented} described repositories with topics.", else: nil),
+          if(commits > 0, do: "#{commits} commit(s) recorded in activity events.", else: nil),
           if(pr_n > 0, do: "#{pr_n} merged pull request(s) shipped to other projects.", else: nil)
         ]
         |> Enum.reject(&is_nil/1)
@@ -964,4 +977,26 @@ defmodule Ooll.DeveloperValuation.Intel do
   defp present?(""), do: false
   defp present?(s) when is_binary(s), do: String.trim(s) != ""
   defp present?(_), do: false
+
+  defp meaningful_description?(desc) when is_binary(desc) do
+    text = String.trim(desc)
+    String.length(text) >= 20 and length(String.split(text, ~r/\s+/, trim: true)) >= 3
+  end
+
+  defp meaningful_description?(_), do: false
+
+  defp total_commits(activities) when is_list(activities) do
+    Enum.reduce(activities, 0, fn
+      %{event_type: "pushed", payload: %{"count" => c}}, acc when is_integer(c) and c > 0 ->
+        acc + c
+
+      %{event_type: "pushed"}, acc ->
+        acc + 1
+
+      _, acc ->
+        acc
+    end)
+  end
+
+  defp total_commits(_), do: 0
 end
