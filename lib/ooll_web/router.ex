@@ -129,6 +129,10 @@ defmodule OollWeb.Router do
       live "/p/:slug", ProjectLive.Show, :show
       live "/u/:username", ProfileLive, :show
       live "/u/:username/valuation", PublicValuationLive, :show
+      # Public Valuation hub: works for logged-in and logged-out users, so it
+      # lives in the existing :public live_session (mount_current_scope).
+      # Keep it above /:short_id so the root short-id route never catches it.
+      live "/valuation", ValuationHubLive, :index
       live "/terms", LegalLive, :terms
       live "/privacy", LegalLive, :privacy
       live "/valuation/share/:token", ValuationShareLive, :show

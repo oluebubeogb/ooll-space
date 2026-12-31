@@ -9,7 +9,7 @@ defmodule OollWeb.AdminValuationLive do
   import Ecto.Query
 
   alias Ooll.DeveloperValuation
-  alias Ooll.DeveloperValuation.{Benchmark, Benchmarks, Entitlements, Feedback, Valuation}
+  alias Ooll.DeveloperValuation.{Benchmark, Benchmarks, Entitlements, Featured, Feedback, Valuation}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -23,6 +23,7 @@ defmodule OollWeb.AdminValuationLive do
       statuses: Benchmark.statuses(),
       rows: recent_valuations(),
       feedbacks: recent_feedbacks(),
+      featured: Featured.list(),
       paywall_enabled: Entitlements.paywall_enabled?(),
       total_valuations: Ooll.Repo.aggregate(Valuation, :count),
       approved_count:
@@ -84,6 +85,36 @@ defmodule OollWeb.AdminValuationLive do
       end
     else
       _ -> {:noreply, put_flash(socket, :error, "Feedback not found.")}
+    end
+  end
+
+  def handle_event("feature", %{"featured" => f}, socket) do
+    attrs = %{"note" => f["note"] || "", "rank" => int_or_nil(f["rank"]) || 0}
+    user = socket.assigns.current_scope.user
+
+    case Featured.feature(f["login"], attrs, user) do
+      {:ok, _} ->
+        {:noreply, socket |> load() |> put_flash(:info, "Featured list updated.")}
+
+      {:error, :invalid_login} ->
+        {:noreply, put_flash(socket, :error, "Enter a valid GitHub username or profile URL.")}
+
+      {:error, :not_found} ->
+        {:noreply, put_flash(socket, :error, "That GitHub profile was not found.")}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Could not feature that developer.")}
+    end
+  end
+
+  def handle_event("unfeature", %{"id" => id}, socket) do
+    case Integer.parse(to_string(id)) do
+      {n, ""} ->
+        Featured.remove(n)
+        {:noreply, socket |> load() |> put_flash(:info, "Removed from featured.")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That featured developer was not found.")}
     end
   end
 
@@ -195,6 +226,75 @@ defmodule OollWeb.AdminValuationLive do
               Grant or extend one user's Premium from Admin → Users.
             </span>
           </div>
+        </section>
+
+        <section class="card disc-panel" style="margin-top:14px">
+          <div class="rail-head">
+            <.hlabel icon="star">Featured valuations</.hlabel>
+            <span class="mono t-xs muted">{length(@featured)} shown on /valuation</span>
+          </div>
+          <p class="t-sm fg2" style="margin-top:6px">
+            Pick developers for the featured list on the public Valuation page. Enter a plain GitHub username or profile URL. An unknown login is imported first when discovery is on.
+          </p>
+          <form id="feature-form" phx-submit="feature" class="val-form">
+            <div class="val-grid">
+              <div class="field">
+                <label for="f-login">GitHub username</label>
+                <input
+                  id="f-login"
+                  name="featured[login]"
+                  type="text"
+                  placeholder="octocat"
+                  autocomplete="off"
+                />
+              </div>
+              <div class="field">
+                <label for="f-note">Short note (optional)</label>
+                <input
+                  id="f-note"
+                  name="featured[note]"
+                  type="text"
+                  maxlength="140"
+                  placeholder="Why this developer is featured"
+                />
+              </div>
+              <div class="field">
+                <label for="f-rank">Rank (lower shows first)</label>
+                <input id="f-rank" name="featured[rank]" type="number" value="0" />
+              </div>
+            </div>
+            <div class="row gap8" style="margin-top:4px">
+              <button type="submit" class="btn btn-primary" phx-disable-with="Saving…">
+                <.ico name="star" class="icon-14" /> Feature developer
+              </button>
+            </div>
+          </form>
+          <div :if={@featured != []} class="table-wrap" style="margin-top:10px">
+            <table class="table disc-table">
+              <thead>
+                <tr><th>Rank</th><th>Developer</th><th>Note</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr :for={f <- @featured} id={"featured-#{f.id}"}>
+                  <td class="mono t-xs">{f.rank}</td>
+                  <td class="semi t-sm">@{f.profile.login}</td>
+                  <td class="t-xs">{f.note}</td>
+                  <td>
+                    <button
+                      type="button"
+                      class="btn btn-ghost"
+                      style="height:26px"
+                      phx-click="unfeature"
+                      phx-value-id={f.id}
+                    >remove</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p :if={@featured == []} class="t-sm muted" style="margin-top:10px">
+            No featured developers yet.
+          </p>
         </section>
 
         <section class="card disc-panel" style="margin-top:14px">

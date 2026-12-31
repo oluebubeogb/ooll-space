@@ -222,6 +222,12 @@ defmodule OollWeb.Layouts do
       />
       <.nav_link to={~p"/genres"} icon="grid" label="Genres" active={@active == "genres"} />
       <.nav_link to={~p"/discover"} icon="compass" label="Discover" active={@active == "discover"} />
+      <.nav_link
+        to={~p"/valuation"}
+        icon="chart"
+        label="Valuation"
+        active={@active == "valuation"}
+      />
       <div class="nav-section"><.ico name="users" class="icon-14" /><span class="nav-text">Connect</span></div>
       <.nav_link
         to={~p"/spaces"}
