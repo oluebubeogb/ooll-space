@@ -14,7 +14,14 @@ defmodule Ooll.Workers.ValuationEvaluate do
   def perform(%Oban.Job{args: %{"user_id" => user_id} = args}) do
     params = args["params"] || %{}
 
-    case Accounts.get_user(user_id) do
+    user =
+      try do
+        Accounts.get_user!(user_id)
+      rescue
+        Ecto.NoResultsError -> nil
+      end
+
+    case user do
       nil ->
         {:cancel, "user not found"}
 

@@ -246,7 +246,7 @@ defmodule Ooll.DeveloperValuation.Intel do
               do: "Documentation-only repository: collaboration credit only.",
               else:
                 "Original repository" <>
-                  if(present?(r.description), do: ": " <> String.slice(r.description, 0, 100), else: ".")
+                  if(present?(r.description), do: ": " <> String.trim(to_string(r.description)), else: ".")
             )
         }
       end)

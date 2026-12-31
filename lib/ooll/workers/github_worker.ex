@@ -156,7 +156,7 @@ defmodule Ooll.Workers.GitHubDiscovery do
                input_type: args["input_type"] || "search"
              ) do
           {:ok, _run} -> :ok
-          {:error, reason} -> {:error, reason}
+          _ -> {:error, :import_failed}
         end
 
       {:error, :disabled} ->

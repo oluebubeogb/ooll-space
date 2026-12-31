@@ -9,7 +9,7 @@ defmodule Ooll.DeveloperValuation.Pdf do
   @height 842
   @margin 48
   @line_height 19
-  @max_chars 94
+  @char_width 0.47
   @lines_per_page 39
 
   @doc "Builds a PDF binary from a structured report map."
@@ -289,8 +289,13 @@ defmodule Ooll.DeveloperValuation.Pdf do
     |> to_string()
     |> ascii()
     |> String.split("\n")
-    |> Enum.flat_map(fn raw -> wrap_words(String.trim(raw), @max_chars) end)
+    |> Enum.flat_map(fn raw -> wrap_words(String.trim(raw), chars_for(size)) end)
     |> Enum.map(fn line -> {style, size, line} end)
+  end
+
+  # Characters that fit across the full page width for this font size.
+  defp chars_for(size) do
+    trunc((@width - @margin * 2) / (size * @char_width))
   end
 
   defp wrap_words("", _limit), do: [""]

@@ -294,7 +294,7 @@ defmodule OollWeb.DiscoveryLive do
            "#{c["queued"] || 0} import(s) queued. #{c["skipped_duplicate"] || 0} already imported, #{c["skipped_suppressed"] || 0} suppressed."
          )}
 
-      {:error, _} ->
+      _ ->
         {:noreply, put_flash(socket, :error, "Could not queue the import. Try again.")}
     end
   end

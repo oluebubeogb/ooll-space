@@ -88,7 +88,7 @@ defmodule Ooll.GitHub.Activity do
               Enum.reduce(repos, {0, 0}, fn repo, {events, failed} ->
                 case sync_repository(profile, repo) do
                   {:ok, n} -> {events + n, failed}
-                  {:error, _} -> {events, failed + 1}
+                  _ -> {events, failed + 1}
                 end
               end)
 

@@ -67,21 +67,23 @@ defmodule OollWeb.ValuationReport do
   attr :r, :map, required: true
 
   def technical_evidence(assigns) do
+    r = assigns.r
+
     assigns =
       assign(assigns,
         categories:
-          (@r["portfolio_review"] || %{})
+          (r["portfolio_review"] || %{})
           |> Map.get("categories", %{})
           |> Enum.sort_by(fn {_k, c} -> -(c["weight"] || 0.0) end),
         languages:
-          (@r["technical_evidence_map"] || %{})
+          (r["technical_evidence_map"] || %{})
           |> Map.get("languages", %{})
           |> Enum.sort_by(fn {_k, count} -> -count end),
         topics:
-          (@r["technical_evidence_map"] || %{})
+          (r["technical_evidence_map"] || %{})
           |> Map.get("topics", %{})
           |> Enum.take(12),
-        repos: (@r["technical_evidence_map"] || %{}) |> Map.get("repositories", [])
+        repos: (r["technical_evidence_map"] || %{}) |> Map.get("repositories", [])
       )
 
     ~H"""
