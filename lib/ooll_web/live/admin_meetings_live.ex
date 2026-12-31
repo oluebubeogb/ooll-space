@@ -79,7 +79,7 @@ defmodule OollWeb.AdminMeetingsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} nav={@nav} active="admin" shell={:page}>
-      <div class="page-mid" style="max-width:960px">
+      <div class="page-mid">
         <div class="row between" style="flex-wrap:wrap;gap:10px">
           <div>
             <.link navigate={~p"/admin"} class="t-xs muted row gap6" style="align-items:center">

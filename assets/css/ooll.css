@@ -23,6 +23,9 @@
   --radius-sm: 6px;
   --nav-h: 56px;
   --bot-h: 56px;
+  /* Default page width: the /trending page (.shell). Every shell and page wrapper uses these. */
+  --page-w: 1440px;
+  --page-pad: 32px;
 }
 
 html[data-theme="light"] {
@@ -157,18 +160,15 @@ h1, h2, h3, h4 {
 
 .topbar-inner {
   width: 100%;
-  max-width: 1440px;
+  max-width: var(--page-w);
   margin: 0 auto;
-  padding: 0 32px;
+  padding: 0 var(--page-pad);
   display: flex;
   align-items: center;
   gap: 16px;
   min-width: 0;
 }
-/* Match the body container of the page: .shell-2 is 1280, spaces/dm use 24px side padding, discover uses 28px. */
-.topbar-inner.topbar-w-two { max-width: 1280px; }
-.topbar-inner.topbar-w-space { padding-left: 24px; padding-right: 24px; }
-.topbar-inner.topbar-w-invest { padding-left: 28px; padding-right: 28px; }
+/* All shells share the /trending page width, so no per-shell topbar width overrides. */
 
 .topbar-mobile {
   padding: 0 16px;
@@ -180,9 +180,9 @@ h1, h2, h3, h4 {
   grid-template-columns: 220px minmax(0, 1fr) 300px;
   gap: 28px;
   width: 100%;
-  max-width: 1440px;
+  max-width: var(--page-w);
   margin: 0 auto;
-  padding: 24px 32px 48px;
+  padding: 24px var(--page-pad) 48px;
   align-items: start;
 }
 
@@ -191,9 +191,9 @@ h1, h2, h3, h4 {
   grid-template-columns: minmax(0, 1fr) 320px;
   gap: 28px;
   width: 100%;
-  max-width: 1280px;
+  max-width: var(--page-w);
   margin: 0 auto;
-  padding: 24px 32px 48px;
+  padding: 24px var(--page-pad) 48px;
   align-items: start;
 }
 
@@ -202,9 +202,9 @@ h1, h2, h3, h4 {
   grid-template-columns: 240px minmax(0, 1fr) 300px;
   gap: 24px;
   width: 100%;
-  max-width: 1440px;
+  max-width: var(--page-w);
   margin: 0 auto;
-  padding: 20px 28px 48px;
+  padding: 20px var(--page-pad) 48px;
   align-items: start;
 }
 
@@ -1716,7 +1716,7 @@ a:hover{text-decoration:underline}
 .urlchip .btn{height:24px;padding:0 8px;font-size:12px}
 
 /* spaces + dm shells */
-.shell-sp,.shell-dm{display:grid;gap:20px;width:100%;max-width:1440px;margin:0 auto;padding:18px 24px 24px;align-items:start}
+.shell-sp,.shell-dm{display:grid;gap:20px;width:100%;max-width:var(--page-w);margin:0 auto;padding:18px var(--page-pad) 24px;align-items:start}
 .shell-sp{grid-template-columns:200px 232px minmax(0,1fr) 270px}
 .shell-dm{grid-template-columns:200px 316px minmax(0,1fr) 270px}
 .panel{background:var(--bg-elev);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
@@ -1846,7 +1846,7 @@ html[data-theme="dark"] .vb.unclaimed path.b{fill:#6B7380}
 html[data-theme="dark"] .vb.unclaimed path.k{stroke:#0E1116}
 
 /* Developer discovery (admin) */
-.disc-wrap{max-width:1120px}
+.disc-wrap{max-width:var(--page-w)}
 .disc-title{margin-top:4px}
 .disc-tabs{margin-top:14px;margin-bottom:14px;flex-wrap:wrap;row-gap:0}
 .disc-stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
@@ -1922,7 +1922,7 @@ html[data-theme="dark"] .vb.unclaimed path.k{stroke:#0E1116}
 .act-source a{display:inline-flex;align-items:center;gap:4px;color:var(--link)}
 
 /* Developer valuation (Profile -> Developer Valuation) */
-.val-wrap{max-width:1000px}
+.val-wrap{max-width:var(--page-w)}
 .val-form{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 .val-form .field{display:flex;flex-direction:column;gap:4px}
 .val-form label{font-size:12px;font-weight:600;color:var(--fg-2)}
@@ -2100,7 +2100,7 @@ html.nav-collapsed .shell-dm { grid-template-columns: 64px 316px minmax(0, 1fr) 
   .profile-action:focus-visible::after { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 /* Valuation hub (public /valuation) */
-.val-hub{max-width:1120px}
+.val-hub{max-width:var(--page-w)}
 .val-hub-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:min(420px,100%)}
 .val-hub-action{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg-elev);box-shadow:var(--shadow);color:var(--fg);transition:border-color .15s,box-shadow .15s,transform .15s}
 .val-hub-action:hover{border-color:color-mix(in srgb,var(--green) 45%,var(--line));box-shadow:var(--shadow-hover);transform:translateY(-1px);text-decoration:none;color:var(--fg)}

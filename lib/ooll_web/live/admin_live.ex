@@ -305,7 +305,7 @@ defmodule OollWeb.AdminLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} nav={@nav} active="admin" shell={:page}>
-      <div class="page-mid" style="max-width:1180px">
+      <div class="page-mid">
         <.header icon="shield">
           Admin<:subtitle>Moderation, verification and accounts.</:subtitle>
         </.header>
