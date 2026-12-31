@@ -440,6 +440,29 @@
     .chk-row { flex-direction: column; align-items: flex-start; gap: 8px; }
   }
 
+  /* Live meeting: main audio card 70%, shared items 30% */
+  .meet-grid {
+    display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+    gap: 14px; align-items: start;
+  }
+  @media (max-width: 900px) {
+    .meet-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  /* Input card footer: icon-only Share and Save with labels on hover */
+  .foot-act { position: relative; background: transparent; border: 0; padding: 0; cursor: pointer; }
+  .foot-act.on { color: var(--green); }
+  .foot-tip::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%;
+    transform: translateX(-50%) translateY(2px); padding: 3px 8px; border-radius: 6px;
+    background: var(--fg); color: var(--bg-elev); font-size: var(--xs); font-weight: 500;
+    white-space: nowrap; pointer-events: none; opacity: 0;
+    transition: opacity .12s ease, transform .12s ease; z-index: 30;
+  }
+  .foot-tip:hover::after, .foot-tip:focus-visible::after {
+    opacity: 1; transform: translateX(-50%) translateY(0);
+  }
+
   /* New chat suggestions in the messages sidebar */
   .dm-suggest {
     margin: 0 0 10px; border: 1px solid var(--line); border-radius: 10px;

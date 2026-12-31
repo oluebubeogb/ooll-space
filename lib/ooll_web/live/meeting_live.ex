@@ -3,7 +3,7 @@ defmodule OollWeb.MeetingLive do
   use OollWeb, :live_view
 
   alias Ooll.{Meetings, LiveKit}
-  alias OollWeb.{LiveHooks, Presence, UI}
+  alias OollWeb.{LiveHooks, Presence}
   alias Ooll.Meetings.{Meeting, Participant}
 
   @impl true
@@ -57,7 +57,7 @@ defmodule OollWeb.MeetingLive do
          token_error: nil,
          shares: [],
          focused: nil,
-         inputs: [],
+         results: [],
          query: "",
          participants: [],
          chat_href: chat_href(meeting)
@@ -120,7 +120,7 @@ defmodule OollWeb.MeetingLive do
   end
 
   defp load_inputs(socket) do
-    assign(socket, inputs: Meetings.search_inputs(socket.assigns.query, 8))
+    assign(socket, results: Meetings.search_results(socket.assigns.query, 4))
   end
 
   defp sync_participants(socket) do
@@ -290,6 +290,21 @@ defmodule OollWeb.MeetingLive do
     end
   end
 
+  def handle_event("share-item", %{"type" => type, "id" => id}, socket) do
+    user = LiveHooks.current_user(socket)
+
+    case user && Meetings.share_subject(socket.assigns.meeting, user, type, parse_id(id)) do
+      {:ok, _share, _subject} ->
+        {:noreply, socket |> load_shares() |> put_flash(:info, "Pinned to the meeting")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, error_text(reason))}
+
+      nil ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("unshare-input", %{"id" => id}, socket) do
     user = LiveHooks.current_user(socket)
 
@@ -385,6 +400,56 @@ defmodule OollWeb.MeetingLive do
   defp status_class("scheduled"), do: "tag-early"
   defp status_class(_), do: "tag-early"
 
+  attr :share, :any, required: true
+  attr :compact, :boolean, default: false
+
+  def share_subject(assigns) do
+    ~H"""
+    <%= case @share.subject_type do %>
+      <% "input" -> %>
+        <.embed :if={@share.subject} input={@share.subject} compact={@compact} />
+      <% "user" -> %>
+        <div :if={@share.subject} class="embed">
+          <div class="e-top"><span class="kind">Person</span></div>
+          <div class="row gap8" style="margin-top:6px;align-items:center">
+            <.av user={@share.subject} size="av-sm" />
+            <div style="min-width:0">
+              <div class="e-title">
+                <.link navigate={~p"/u/#{@share.subject.username}"}>
+                  {@share.subject.name || @share.subject.username}
+                </.link>
+              </div>
+              <div class="t-xs muted truncate">@{@share.subject.username}</div>
+            </div>
+          </div>
+        </div>
+      <% "project" -> %>
+        <div :if={@share.subject} class="embed">
+          <div class="e-top"><span class="kind">Project</span></div>
+          <div class="e-title">
+            <.link navigate={~p"/p/#{@share.subject.slug}"}>{@share.subject.title}</.link>
+          </div>
+          <div :if={!@compact && @share.subject.pitch not in [nil, ""]} class="e-body">
+            {@share.subject.pitch}
+          </div>
+        </div>
+      <% "space" -> %>
+        <div :if={@share.subject} class="embed">
+          <div class="e-top"><span class="kind">Space</span></div>
+          <div class="e-title">
+            <.link navigate={~p"/s/#{@share.subject.slug}"}>{@share.subject.name}</.link>
+          </div>
+          <div
+            :if={!@compact && @share.subject.description not in [nil, ""]}
+            class="e-body"
+          >
+            {@share.subject.description}
+          </div>
+        </div>
+    <% end %>
+    """
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -398,9 +463,19 @@ defmodule OollWeb.MeetingLive do
       <div class="page-mid">
         <div class="row between" style="flex-wrap:wrap;gap:10px">
           <div style="min-width:0">
-            <.link navigate={~p"/s/#{@space.slug}"} class="t-xs muted">
-              <.ico name="back" class="icon-12" /> {@space.name}
-            </.link>
+            <div class="row gap8" style="align-items:center;flex-wrap:wrap">
+              <.link
+                navigate={~p"/s/#{@space.slug}"}
+                aria-label="Back to #{@space.name}"
+                class="row"
+                style="align-items:center"
+              >
+                <.ico name="back" class="icon-14" />
+              </.link>
+              <.link navigate={~p"/s/#{@space.slug}"} class="t-sm" style="color:var(--link)">
+                {@space.name}
+              </.link>
+            </div>
             <h1 class="h-label" style="font-size:18px;margin-top:4px">
               <.ico name="video" class="icon-14" /><span>{@meeting.title}</span>
             </h1>
@@ -507,8 +582,8 @@ defmodule OollWeb.MeetingLive do
             <div
               id="meeting-live"
               phx-hook="AutoCollapseNav"
-              class="fgrid two"
-              style="margin-top:12px;align-items:start"
+              class="meet-grid"
+              style="margin-top:12px"
             >
               <section class="panel" style="padding:14px">
                 <div class="rail-head" style="padding:0 0 8px">
@@ -601,12 +676,12 @@ defmodule OollWeb.MeetingLive do
                       phx-value-id={@focused.id}
                     >Unfocus</button>
                   </div>
-                  <.embed input={@focused.input} />
+                  <.share_subject share={@focused} />
                 </div>
 
                 <div :for={s <- @shares} class="member" style="justify-content:space-between;gap:8px">
                   <div style="min-width:0;flex:1">
-                    <.embed input={s.input} compact />
+                    <.share_subject share={s} compact />
                   </div>
                   <div class="row gap6">
                     <button
@@ -628,7 +703,7 @@ defmodule OollWeb.MeetingLive do
                 <p :if={@shares == []} class="t-xs muted">No Inputs are pinned. Find one below.</p>
 
                 <div class="rail-head" style="padding:14px 0 8px">
-                  <.hlabel icon="search">Pin an Input</.hlabel>
+                  <.hlabel icon="search">Pin something</.hlabel>
                 </div>
                 <form phx-change="search" phx-submit="search" style="margin-bottom:8px">
                   <input
@@ -636,24 +711,27 @@ defmodule OollWeb.MeetingLive do
                     name="q"
                     value={@query}
                     class="input"
-                    placeholder="Search Inputs by title, body or short id…"
+                    placeholder="Search Inputs, people, projects or Spaces…"
                     phx-debounce="300"
                   />
                 </form>
-                <div :for={i <- @inputs} class="member" style="justify-content:space-between;gap:8px">
+                <div :for={r <- @results} class="member" style="justify-content:space-between;gap:8px">
                   <div style="min-width:0">
-                    <div class="t-sm semi truncate">{i.title}</div>
-                    <div class="t-xs muted truncate">{i.project.title} · {UI.display_host()}/{i.short_id}</div>
+                    <div class="t-sm semi truncate">
+                      {r.title} <span class="tag tag-early">{r.type}</span>
+                    </div>
+                    <div class="t-xs muted truncate">{r.sub}</div>
                   </div>
                   <button
                     type="button"
                     class="btn btn-soft"
                     style="height:28px"
-                    phx-click="share-input"
-                    phx-value-id={i.id}
+                    phx-click="share-item"
+                    phx-value-type={r.type}
+                    phx-value-id={r.id}
                   ><.ico name="pin" class="icon-12" /> Pin</button>
                 </div>
-                <p :if={@inputs == []} class="t-xs muted">No Inputs match that search.</p>
+                <p :if={@results == []} class="t-xs muted">No matches.</p>
               </section>
             </div>
         <% end %>

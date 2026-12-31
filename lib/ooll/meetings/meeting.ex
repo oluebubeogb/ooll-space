@@ -60,24 +60,56 @@ defmodule Ooll.Meetings.Meeting do
 end
 
 defmodule Ooll.Meetings.Share do
-  @moduledoc "An Input pinned into a live meeting."
+  @moduledoc "An Input, person, project or Space pinned into a live meeting."
   use Ecto.Schema
   import Ecto.Changeset
+
+  @subject_types ~w(input user project space)
 
   schema "space_meeting_shares" do
     belongs_to :meeting, Ooll.Meetings.Meeting
     belongs_to :input, Ooll.Inputs.Input
     belongs_to :shared_by, Ooll.Accounts.User
+    field :subject_type, :string, default: "input"
+    field :subject_id, :integer
     field :focused, :boolean, default: false
     field :position, :integer, default: 0
+    field :subject, :any, virtual: true
     timestamps(type: :utc_datetime, updated_at: false)
   end
 
+  def subject_types, do: @subject_types
+
   def changeset(share, attrs) do
     share
-    |> cast(attrs, [:meeting_id, :input_id, :shared_by_id, :focused, :position])
-    |> validate_required([:meeting_id, :input_id])
-    |> unique_constraint([:meeting_id, :input_id])
+    |> cast(attrs, [
+      :meeting_id,
+      :input_id,
+      :subject_type,
+      :subject_id,
+      :shared_by_id,
+      :focused,
+      :position
+    ])
+    |> validate_required([:meeting_id, :subject_type])
+    |> validate_inclusion(:subject_type, @subject_types)
+    |> validate_subject()
+    |> unique_constraint([:meeting_id, :subject_type, :subject_id])
     |> foreign_key_constraint(:input_id)
+  end
+
+  defp validate_subject(changeset) do
+    type = get_field(changeset, :subject_type)
+    subject_id = get_field(changeset, :subject_id)
+    input_id = get_field(changeset, :input_id)
+
+    if subject_id || input_id do
+      changeset
+    else
+      case type do
+        "input" -> add_error(changeset, :input_id, "is required")
+        _ -> add_error(changeset, :subject_id, "is required")
+      end
+    end
   end
 end

@@ -6,6 +6,7 @@ defmodule Ooll.Meetings do
   import Ecto.Query
   alias Ooll.{Repo, Spaces, Notifications, LiveKit, ShortId}
   alias Ooll.Accounts.User
+  alias Ooll.Projects.Project
   alias Ooll.Spaces.{Space, SpaceMember, Channel}
   alias Ooll.Meetings.{Meeting, Share, Event}
   alias Ooll.Inputs.Input
@@ -600,6 +601,13 @@ defmodule Ooll.Meetings do
         order_by: [asc: s.position, asc: s.inserted_at],
         preload: [input: [:author, :project], shared_by: []]
     )
+    |> Enum.map(&load_share_subject/1)
+  end
+
+  defp load_share_subject(%Share{subject_type: "input"} = s), do: %{s | subject: s.input}
+
+  defp load_share_subject(%Share{subject_type: type, subject_id: sid} = s) do
+    %{s | subject: find_subject(type, sid)}
   end
 
   def share_input(%Meeting{} = meeting, %User{} = user, input_id) do
@@ -618,6 +626,8 @@ defmodule Ooll.Meetings do
           attrs = %{
             meeting_id: meeting.id,
             input_id: input.id,
+            subject_type: "input",
+            subject_id: input.id,
             shared_by_id: user.id,
             focused: false,
             position: pos + 1
@@ -640,6 +650,53 @@ defmodule Ooll.Meetings do
       end
     end
   end
+
+  @doc "Pins a person, project, Space or Input into a live meeting."
+  def share_subject(%Meeting{} = meeting, %User{} = user, "input", id),
+    do: share_input(meeting, user, id)
+
+  def share_subject(%Meeting{} = meeting, %User{} = user, type, id)
+      when type in ~w(user project space) do
+    meeting = get!(meeting.id)
+
+    with true <- can_share_input?(meeting, user) || {:error, :forbidden},
+         %{} = subject <- find_subject(type, id) || {:error, :not_found} do
+      case Repo.get_by(Share, meeting_id: meeting.id, subject_type: type, subject_id: subject.id) do
+        %Share{} = share ->
+          {:ok, share, subject}
+
+        nil ->
+          pos =
+            Repo.aggregate(from(s in Share, where: s.meeting_id == ^meeting.id), :count)
+
+          attrs = %{
+            meeting_id: meeting.id,
+            subject_type: type,
+            subject_id: subject.id,
+            shared_by_id: user.id,
+            focused: false,
+            position: pos + 1
+          }
+
+          %Share{}
+          |> Share.changeset(attrs)
+          |> Repo.insert()
+          |> case do
+            {:ok, share} ->
+              share = Repo.preload(share, shared_by: [])
+              share = load_share_subject(share)
+              log_event(meeting, user, "input_shared", %{"subject_type" => type, "subject_id" => subject.id})
+              broadcast(meeting, {:input_shared, share, share.subject})
+              {:ok, share, share.subject}
+
+            {:error, _cs} ->
+              {:error, :failed}
+          end
+      end
+    end
+  end
+
+  def share_subject(_, _, _, _), do: {:error, :not_found}
 
   def unshare_input(%Meeting{} = meeting, %User{} = user, share_id) do
     meeting = get!(meeting.id)
@@ -674,11 +731,44 @@ defmodule Ooll.Meetings do
           |> Repo.update!()
         end)
 
-      updated = Repo.preload(updated, [input: [:author, :project], shared_by: []])
+      updated =
+        updated
+        |> Repo.preload([input: [:author, :project], shared_by: []])
+        |> load_share_subject()
+
       log_event(meeting, user, "input_focused", %{"input_id" => updated.input_id, "focused" => updated.focused})
       broadcast(meeting, {:input_focused, updated})
       {:ok, updated}
     end
+  end
+
+  @doc "Search Inputs, people, projects and Spaces to pin into a meeting."
+  def search_results(term, limit \\ 4)
+  def search_results(nil, limit), do: search_results("", limit)
+
+  def search_results(term, limit) when is_binary(term) do
+    term = String.trim(term)
+
+    if term == "" do
+      search_inputs("", 8) |> Enum.map(&input_result/1)
+    else
+      inputs = Ooll.Inputs.search(term, limit) |> Enum.map(&input_result/1)
+      projects = Ooll.Projects.search(term, limit) |> Enum.map(&project_result/1)
+      spaces = Ooll.Spaces.search(term, limit) |> Enum.map(&space_result/1)
+      users = Ooll.Accounts.search_users(term, limit) |> Enum.map(&user_result/1)
+      inputs ++ projects ++ spaces ++ users
+    end
+  end
+
+  defp input_result(i) do
+    %{type: "input", id: i.id, title: i.title, sub: "#{i.project.title} · #{i.short_id}"}
+  end
+
+  defp project_result(p), do: %{type: "project", id: p.id, title: p.title, sub: "Project"}
+  defp space_result(s), do: %{type: "space", id: s.id, title: s.name, sub: "Space"}
+
+  defp user_result(u) do
+    %{type: "user", id: u.id, title: u.name || u.username, sub: "@#{u.username}"}
   end
 
   def search_inputs(term, limit \\ 8)
@@ -704,6 +794,18 @@ defmodule Ooll.Meetings do
   end
 
   ## Helpers -----------------------------------------------------------------
+
+  defp find_subject("user", id) when is_integer(id), do: Repo.get(User, id)
+
+  defp find_subject("project", id) when is_integer(id) do
+    case Repo.get(Project, id) do
+      nil -> nil
+      project -> Repo.preload(project, :owner)
+    end
+  end
+
+  defp find_subject("space", id) when is_integer(id), do: Repo.get(Space, id)
+  defp find_subject(_, _), do: nil
 
   defp find_input(id) when is_integer(id), do: Repo.get(Input, id)
   defp find_input(id) when is_binary(id) do

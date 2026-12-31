@@ -432,11 +432,24 @@ defmodule OollWeb.UI do
           </.link>
           <button
             type="button"
-            class="foot-act hide-m"
+            class="foot-act foot-tip"
             data-share={short_url(@i.short_id)}
             data-title={@i.title}
+            data-tip="Share"
+            aria-label="Share"
           >
-            <.ico name="share" class="icon-14" /> <span>Share</span>
+            <.ico name="share" class="icon-14" />
+          </button>
+          <button
+            type="button"
+            class={["foot-act foot-tip", @i.saved && "on"]}
+            data-tip={if @i.saved, do: "Saved", else: "Save"}
+            aria-label="Save"
+            aria-pressed={to_string(@i.saved == true)}
+            phx-click="bookmark"
+            phx-value-id={@i.id}
+          >
+            <.ico name="bookmark" class="icon-14" />
           </button>
           <.idlink short_id={@i.short_id} />
         </div>
@@ -687,6 +700,27 @@ defmodule OollWeb.UI do
         />
         <span class="counts"><.ico name="message" class="icon-12" /><b data-comments={"input:#{@input.id}"}>{@input.comments_count}</b>
         comments</span>
+        <button
+          type="button"
+          class="foot-act foot-tip"
+          data-share={short_url(@input.short_id)}
+          data-title={@input.title}
+          data-tip="Share"
+          aria-label="Share"
+        >
+          <.ico name="share" class="icon-12" />
+        </button>
+        <button
+          type="button"
+          class={["foot-act foot-tip", Map.get(@input, :saved) && "on"]}
+          data-tip={if Map.get(@input, :saved), do: "Saved", else: "Save"}
+          aria-label="Save"
+          aria-pressed={to_string(Map.get(@input, :saved) == true)}
+          phx-click="bookmark"
+          phx-value-id={@input.id}
+        >
+          <.ico name="bookmark" class="icon-12" />
+        </button>
       </div>
     </div>
     """
