@@ -78,7 +78,14 @@ defmodule OollWeb.OAuthController do
          {:ok, %{user: info} = auth} <-
            strategy.callback(Keyword.put(config, :session_params, sp), params),
          {:ok, user} <- Accounts.login_with_oauth(provider, normalize(provider, info)) do
-      if provider == "github", do: link_github_sign_in(user, info, Map.get(auth, :token))
+      user =
+        if provider == "github" do
+          token = Map.get(auth, :token)
+          link_github_sign_in(user, info, token)
+          import_github_avatar(user, info, token)
+        else
+          user
+        end
 
       conn
       |> delete_session(:oauth_session_params)
@@ -200,6 +207,33 @@ defmodule OollWeb.OAuthController do
     end
 
     :ok
+  end
+
+  # Copy the GitHub profile picture into Ooll when the user has no avatar yet.
+  # Only https GitHub avatar URLs are accepted. Failures never block sign-in.
+  defp import_github_avatar(%Accounts.User{avatar_key: key} = user, _info, _token)
+       when is_binary(key) and key != "",
+       do: user
+
+  defp import_github_avatar(user, info, token) do
+    url =
+      info["avatar_url"] || info["picture"] ||
+        ((fetch_github_info(token) || %{})["avatar_url"])
+
+    case url do
+      url when is_binary(url) and url != "" ->
+        case Accounts.import_remote_avatar(user, url) do
+          {:ok, updated} -> updated
+          _ -> user
+        end
+
+      _ ->
+        user
+    end
+  rescue
+    _ -> user
+  catch
+    _, _ -> user
   end
 
   defp fetch_github_info(token) do

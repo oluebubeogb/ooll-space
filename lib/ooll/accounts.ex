@@ -160,6 +160,70 @@ defmodule Ooll.Accounts do
     end
   end
 
+  @doc """
+  Downloads an avatar image from a provider URL (for example GitHub) and stores
+  it with the normal avatar variants. Best effort: it returns `{:ok, user}`
+  unchanged when the user already has an avatar, or on any download or image
+  error, so sign-in never fails because of the avatar.
+  """
+  def import_remote_avatar(user, url)
+
+  def import_remote_avatar(%User{avatar_key: key} = user, _url)
+      when is_binary(key) and key != "",
+      do: {:ok, user}
+
+  def import_remote_avatar(%User{} = user, url) when is_binary(url) and url != "" do
+    try do
+      with true <- String.starts_with?(url, "https://"),
+           {:ok, %Req.Response{status: 200} = resp} <-
+             Req.get(url, receive_timeout: 5000, retry: false),
+           content_type <- content_type(resp),
+           {:ok, ext} <- image_ext(content_type),
+           body when is_binary(body) and byte_size(body) > 0 and byte_size(body) <= 2_000_000 <-
+             resp.body do
+        path =
+          Path.join(
+            System.tmp_dir!(),
+            "oauth-avatar-" <>
+              Base.url_encode64(:crypto.strong_rand_bytes(12), padding: false) <> ext
+          )
+
+        File.write!(path, body)
+
+        try do
+          case Ooll.Media.store(path, :avatar) do
+            {:ok, %{key: key}} -> update_avatar(user, key)
+            _ -> {:ok, user}
+          end
+        after
+          File.rm(path)
+        end
+      else
+        _ -> {:ok, user}
+      end
+    rescue
+      _ -> {:ok, user}
+    catch
+      _, _ -> {:ok, user}
+    end
+  end
+
+  def import_remote_avatar(%User{} = user, _url), do: {:ok, user}
+
+  defp content_type(%Req.Response{} = resp) do
+    case Req.Response.get_header(resp, "content-type") do
+      [type | _] -> type |> String.split(";") |> hd() |> String.trim() |> String.downcase()
+      _ -> ""
+    end
+  end
+
+  defp image_ext("image/jpeg"), do: {:ok, ".jpg"}
+  defp image_ext("image/jpg"), do: {:ok, ".jpg"}
+  defp image_ext("image/png"), do: {:ok, ".png"}
+  defp image_ext("image/webp"), do: {:ok, ".webp"}
+  defp image_ext("image/gif"), do: {:ok, ".gif"}
+  defp image_ext(_), do: :error
+
   def search_users(term, limit \\ 6) do
     like = "%#{String.replace(term, ~r/[%_\\]/, "")}%"
 
