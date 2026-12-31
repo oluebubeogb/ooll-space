@@ -337,6 +337,7 @@ defmodule OollWeb.Layouts do
       <.flash
         id="client-error"
         kind={:error}
+        inline
         title="You're offline"
         phx-disconnected={
           show(".phx-client-error #client-error")
@@ -350,6 +351,7 @@ defmodule OollWeb.Layouts do
       <.flash
         id="server-error"
         kind={:error}
+        inline
         title="Something went wrong"
         phx-disconnected={
           show(".phx-server-error #server-error")

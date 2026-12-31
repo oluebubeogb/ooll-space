@@ -7,8 +7,11 @@ defmodule Ooll.Markdown do
   def to_html(nil), do: ""
   def to_html(""), do: ""
 
+  @bare_site_link ~r/(?<![A-Za-z0-9@\/._-])((?:www\.)?ooll\.space\/[A-Za-z0-9][A-Za-z0-9_\-\/]*)/
+
   def to_html(markdown) when is_binary(markdown) do
     markdown
+    |> link_bare_site_links()
     |> MDEx.to_html!(
       extension: [autolink: true, strikethrough: true, tasklist: false, table: true],
       parse: [smart: true],
@@ -17,6 +20,8 @@ defmodule Ooll.Markdown do
     |> HtmlSanitizeEx.markdown_html()
     |> external_links()
   end
+
+  defp link_bare_site_links(text), do: Regex.replace(@bare_site_link, text, "https://\\1")
 
   @doc "Adds target=_blank and rel=noopener noreferrer to every link."
   def external_links(html) do

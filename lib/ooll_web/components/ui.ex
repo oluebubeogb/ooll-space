@@ -18,9 +18,22 @@ defmodule OollWeb.UI do
 
   def base_url, do: OollWeb.Endpoint.url()
 
-  @url_re ~r{\bhttps?://[^\s<>"']+[^\s<>"'.,;:!?)\]]}
+  @url_re ~r{
+    (?:
+      https?://[^\s<>"']+[^\s<>"'.,;:!?)\]]
+      |
+      (?<![A-Za-z0-9@/._-])(?:www\.)?ooll\.space(?:/[^\s<>"']*[^\s<>"'.,;:!?)\]])?
+      |
+      (?<![A-Za-z0-9_./-])/(?:u|s|p|m|genres|spaces)/[A-Za-z0-9][A-Za-z0-9_\-/]+
+    )
+  }x
 
-  @doc "Escapes plain text and turns URLs into links (external ones open in a new tab)."
+  @doc """
+  Escapes plain text and turns links into anchors. It matches full URLs, bare
+  ooll.space links without a scheme (ooll.space/8758hy4j, ooll.space/u/name,
+  ooll.space/s/slug) and site paths such as /u/name or /s/slug. Site links open
+  in the same tab; external links open in a new tab.
+  """
   def linkify(nil), do: ""
 
   def linkify(text) do
@@ -28,14 +41,16 @@ defmodule OollWeb.UI do
 
     html =
       Enum.map(parts, fn part ->
-        if Regex.match?(~r{\Ahttps?://}, part) do
+        if part != "" and Regex.match?(@url_re, part) do
           esc = part |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
-          host = URI.parse(part).host || ""
+          href = if String.starts_with?(part, ~w(http:// https:// /)), do: part, else: "https://" <> part
+          host = URI.parse(href).host || ""
+          esc_href = href |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 
-          if host in [display_host(), "ooll.space", "www.ooll.space"],
-            do: ~s(<a href="#{esc}" class="semi">#{esc}</a>),
+          if String.starts_with?(href, "/") or host in [display_host(), "ooll.space", "www.ooll.space"],
+            do: ~s(<a href="#{esc_href}" class="semi">#{esc}</a>),
             else:
-              ~s(<a href="#{esc}" target="_blank" rel="noopener noreferrer nofollow ugc">#{esc}</a>)
+              ~s(<a href="#{esc_href}" target="_blank" rel="noopener noreferrer nofollow ugc">#{esc}</a>)
         else
           part |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
         end

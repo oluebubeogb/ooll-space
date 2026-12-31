@@ -14,6 +14,7 @@ defmodule OollWeb.CoreComponents do
   attr :flash, :map, default: %{}, doc: "the map of flash messages to display"
   attr :title, :string, default: nil
   attr :kind, :atom, values: [:info, :error], doc: "used for styling and flash lookup"
+  attr :inline, :boolean, default: false, doc: "show title and message on one line"
   attr :rest, :global
   slot :inner_block
 
@@ -32,8 +33,12 @@ defmodule OollWeb.CoreComponents do
       <.ico :if={@kind == :info} name="check" class="icon-14" />
       <.ico :if={@kind == :error} name="info" class="icon-14" />
       <div class="grow">
-        <p :if={@title} class="semi">{@title}</p>
-        <p>{msg}</p>
+        <%= if @inline do %>
+          <p><span :if={@title} class="semi">{@title} </span>{msg}</p>
+        <% else %>
+          <p :if={@title} class="semi">{@title}</p>
+          <p>{msg}</p>
+        <% end %>
       </div>
       <button
         type="button"

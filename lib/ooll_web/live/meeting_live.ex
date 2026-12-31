@@ -670,11 +670,12 @@ defmodule OollWeb.MeetingLive do
                     <span class="t-xs semi">Focused for everyone</span>
                     <button
                       type="button"
-                      class="btn btn-ghost"
-                      style="height:26px"
+                      class="share-act"
+                      aria-label="Unfocus"
+                      title="Unfocus"
                       phx-click="focus-input"
                       phx-value-id={@focused.id}
-                    >Unfocus</button>
+                    ><.ico name="eye-off" class="icon-12" /></button>
                   </div>
                   <.share_subject share={@focused} />
                 </div>
@@ -683,21 +684,23 @@ defmodule OollWeb.MeetingLive do
                   <div style="min-width:0;flex:1">
                     <.share_subject share={s} compact />
                   </div>
-                  <div class="row gap6">
+                  <div class="share-acts">
                     <button
                       type="button"
-                      class="btn btn-ghost"
-                      style="height:28px"
+                      class={["share-act", s.focused && "on"]}
+                      aria-label={if s.focused, do: "Unfocus", else: "Focus"}
+                      title={if s.focused, do: "Unfocus", else: "Focus"}
                       phx-click="focus-input"
                       phx-value-id={s.id}
-                    >{if s.focused, do: "Unfocus", else: "Focus"}</button>
+                    ><.ico name={if s.focused, do: "eye-off", else: "target"} class="icon-12" /></button>
                     <button
                       type="button"
-                      class="btn btn-ghost"
-                      style="height:28px"
+                      class="share-act"
+                      aria-label="Unpin"
+                      title="Unpin"
                       phx-click="unshare-input"
                       phx-value-id={s.id}
-                    >Unpin</button>
+                    ><.ico name="x" class="icon-12" /></button>
                   </div>
                 </div>
                 <p :if={@shares == []} class="t-xs muted">No Inputs are pinned. Find one below.</p>

@@ -132,7 +132,7 @@ defmodule OollWeb.CommentTree do
             <%= if @c.hidden_at do %>
               <span class="muted">[removed by a moderator]</span>
             <% else %>
-              {@c.body}
+              {linkify(@c.body)}
             <% end %>
           </div>
           <div class="cmt-foot">
