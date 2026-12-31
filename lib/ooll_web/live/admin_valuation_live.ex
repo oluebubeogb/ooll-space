@@ -217,7 +217,6 @@ defmodule OollWeb.AdminValuationLive do
               type="button"
               class="btn btn-soft"
               phx-click="toggle_paywall"
-              phx-disable-with="Saving…"
             >
               <.ico name="lock" class="icon-14" />
               {if @paywall_enabled, do: "Turn off split (everyone Premium)", else: "Turn on Free / Premium split"}
@@ -264,7 +263,7 @@ defmodule OollWeb.AdminValuationLive do
               </div>
             </div>
             <div class="row gap8" style="margin-top:4px">
-              <button type="submit" class="btn btn-primary" phx-disable-with="Saving…">
+              <button type="submit" class="btn btn-primary">
                 <.ico name="star" class="icon-14" /> Feature developer
               </button>
             </div>
@@ -408,7 +407,7 @@ defmodule OollWeb.AdminValuationLive do
                 placeholder="How the sample was collected, the period and the caveats"
               ></textarea>
             </div>
-            <button type="submit" class="btn btn-primary" phx-disable-with="Saving…">
+            <button type="submit" class="btn btn-primary">
               <.ico name="plus" class="icon-14" /> Add benchmark
             </button>
             <p class="t-xs muted" style="margin-top:8px">

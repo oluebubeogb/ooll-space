@@ -27,7 +27,7 @@ defmodule OollWeb.UserLive.Confirmation do
         >
           <input type="hidden" name={@form[:token].name} value={@form[:token].value} />
           <input type="hidden" name={@form[:remember_me].name} value="true" />
-          <.button variant="primary" size="lg" class="btn-block" phx-disable-with="Confirming…">Confirm my email</.button>
+          <.button variant="primary" size="lg" class="btn-block">Confirm my email</.button>
           <p class="t-xs muted">Didn't sign up for ooll.space? You can ignore this page.</p>
         </.form>
 
@@ -43,7 +43,7 @@ defmodule OollWeb.UserLive.Confirmation do
         >
           <input type="hidden" name={@form[:token].name} value={@form[:token].value} />
           <%= if @current_scope do %>
-            <.button variant="primary" size="lg" class="btn-block" phx-disable-with="Logging in…">Log in</.button>
+            <.button variant="primary" size="lg" class="btn-block">Log in</.button>
           <% else %>
             <.button
               name={@form[:remember_me].name}
@@ -51,9 +51,8 @@ defmodule OollWeb.UserLive.Confirmation do
               variant="primary"
               size="lg"
               class="btn-block"
-              phx-disable-with="Logging in…"
             >Keep me logged in on this device</.button>
-            <.button variant="ghost" class="btn-block" phx-disable-with="Logging in…">Log me in only this time</.button>
+            <.button variant="ghost" class="btn-block">Log me in only this time</.button>
           <% end %>
         </.form>
       </section>

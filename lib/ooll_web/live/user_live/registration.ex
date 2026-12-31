@@ -72,7 +72,6 @@ defmodule OollWeb.UserLive.Registration do
               variant="primary"
               size="lg"
               class="btn-block"
-              phx-disable-with="Creating account…"
             >Create account</.button>
             <p class="t-xs muted">We'll email you a link to confirm your address.</p>
           </.form>

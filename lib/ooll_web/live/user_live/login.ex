@@ -68,7 +68,7 @@ defmodule OollWeb.UserLive.Login do
             value="true"
             checked
           /> Keep me logged in</label>
-          <.button variant="primary" size="lg" class="btn-block" phx-disable-with="Logging in…">Log in</.button>
+          <.button variant="primary" size="lg" class="btn-block">Log in</.button>
         </.form>
 
         <div class="divider">or get a link</div>

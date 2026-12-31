@@ -293,7 +293,7 @@ defmodule OollWeb.PublicValuationLive do
                   />
                 </div>
                 <div class="row gap8" style="flex-wrap:wrap;margin-top:4px">
-                  <button type="submit" class="btn btn-primary" phx-disable-with="Valuing…">
+                  <button type="submit" class="btn btn-primary">
                     <.ico name="sparkles" class="icon-14" />
                     Get valuation
                   </button>

@@ -226,7 +226,7 @@ defmodule OollWeb.CompareLive do
               />
             </div>
             <div class="row gap8" style="flex-wrap:wrap;margin-top:6px">
-              <button type="submit" class="btn btn-primary" phx-disable-with="Comparing…">
+              <button type="submit" class="btn btn-primary">
                 <.ico name="chart" class="icon-14" /> Compare
               </button>
             </div>

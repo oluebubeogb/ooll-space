@@ -571,7 +571,7 @@ defmodule OollWeb.ProjectLive.Show do
           </div>
           <div class="row gap8" style="justify-content:flex-end">
             <button type="button" class="btn btn-ghost" phx-click="close-join">Cancel</button>
-            <button class="btn btn-primary" phx-disable-with="Sending…">Send request</button>
+            <button class="btn btn-primary">Send request</button>
           </div>
         </.form>
       </div>

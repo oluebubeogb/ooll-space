@@ -682,7 +682,7 @@ defmodule OollWeb.ValuationLive do
               </details>
 
               <div class="row gap8" style="flex-wrap:wrap;margin-top:10px">
-                <button type="submit" class="btn btn-primary" phx-disable-with="Calculating…" disabled={@calculating}>
+                <button type="submit" class="btn btn-primary" disabled={@calculating}>
                   <.ico name="sparkles" class="icon-14" />
                   {cond do
                     @calculating -> "Calculating…"
@@ -1201,7 +1201,7 @@ defmodule OollWeb.ValuationLive do
           </label>
         </div>
         <div class="row gap8" style="flex-wrap:wrap;margin-top:8px">
-          <button type="submit" class="btn btn-soft" phx-disable-with="Saving…">
+          <button type="submit" class="btn btn-soft">
             <.ico name="check" class="icon-14" /> Save expectation
           </button>
           <button
@@ -1331,7 +1331,7 @@ defmodule OollWeb.ValuationLive do
             placeholder="Tell us what is wrong or what we should add"
           ></textarea>
         </div>
-        <button type="submit" class="btn btn-soft" phx-disable-with="Sending…">
+        <button type="submit" class="btn btn-soft">
           <.ico name="send" class="icon-14" /> Send
         </button>
       </form>

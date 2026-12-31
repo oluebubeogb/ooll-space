@@ -255,7 +255,7 @@ defmodule OollWeb.ProjectLive.Form do
               navigate={if @project.id, do: ~p"/p/#{@project.slug}", else: ~p"/"}
               class="btn btn-ghost"
             >Cancel</.link>
-            <.button variant="primary" phx-disable-with="Saving…">{if @live_action == :new,
+            <.button variant="primary">{if @live_action == :new,
               do: "Create project",
               else: "Save changes"}</.button>
           </div>

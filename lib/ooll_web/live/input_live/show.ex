@@ -372,7 +372,7 @@ defmodule OollWeb.InputLive.Show do
                 maxlength="5000"
                 aria-label="Add to the thread"
               ></textarea>
-              <button class="btn btn-primary" style="height:28px" phx-disable-with="…">Reply</button>
+              <button class="btn btn-primary" style="height:28px">Reply</button>
             </div>
           </form>
           <p :if={@reply_error} class="field-error">{@reply_error}</p>

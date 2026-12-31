@@ -188,7 +188,7 @@ defmodule OollWeb.InputComposer do
               />
             </label>
           </div>
-          <button class="btn btn-primary" type="submit" phx-disable-with="Posting…"><.ico
+          <button class="btn btn-primary" type="submit"><.ico
             name="send"
             class="icon-14"
           /> Post</button>

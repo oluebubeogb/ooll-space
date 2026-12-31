@@ -743,7 +743,7 @@ defmodule OollWeb.DiscoveryLive do
           <input id="fdate" type="date" name="filters[pushed_after]" value={@filters["pushed_after"]} />
         </div>
         <div class="field disc-f-btn">
-          <button type="submit" class="btn btn-primary" phx-disable-with="Searching…">
+          <button type="submit" class="btn btn-primary">
             <.ico name="search" class="icon-14" /> Search GitHub
           </button>
         </div>
@@ -771,7 +771,6 @@ defmodule OollWeb.DiscoveryLive do
               class="btn btn-primary"
               phx-click="import_selected"
               disabled={MapSet.size(@selected) == 0}
-              phx-disable-with="Queueing…"
             >
               <.ico name="plus" class="icon-14" /> Import selected ({MapSet.size(@selected)})
             </button>
@@ -1252,7 +1251,7 @@ defmodule OollWeb.DiscoveryLive do
       </section>
 
       <div class="row" style="justify-content:flex-end">
-        <.button variant="primary" phx-disable-with="Saving…">Save settings</.button>
+        <.button variant="primary">Save settings</.button>
       </div>
     </form>
     """

@@ -109,7 +109,6 @@ defmodule OollWeb.AdminMeetingsLive do
               type="button"
               class="btn btn-soft"
               phx-click="toggle_meetings"
-              phx-disable-with="Saving…"
             >
               <.ico name="video" class="icon-14" />
               {if @meetings_enabled, do: "Turn meetings off", else: "Turn meetings on"}
@@ -135,7 +134,6 @@ defmodule OollWeb.AdminMeetingsLive do
               type="button"
               class="btn btn-soft"
               phx-click="toggle_video"
-              phx-disable-with="Saving…"
             >
               <.ico name="video" class="icon-14" />
               {if @video_enabled, do: "Turn video off", else: "Turn video on"}
@@ -160,7 +158,7 @@ defmodule OollWeb.AdminMeetingsLive do
               else: "not set. Meetings still work on most networks; set TURN_URL to help strict networks."}
           </p>
           <div class="row gap6" style="margin-top:10px;flex-wrap:wrap;align-items:center">
-            <button type="button" class="btn btn-soft" phx-click="check_livekit" phx-disable-with="Checking…">
+            <button type="button" class="btn btn-soft" phx-click="check_livekit">
               <.ico name="pulse" class="icon-14" /> Check LiveKit
             </button>
             <span :if={@health} class={["tag", @health_ok && "tag-live"]}>{@health}</span>

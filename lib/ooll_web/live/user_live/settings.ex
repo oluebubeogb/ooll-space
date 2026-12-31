@@ -124,7 +124,7 @@ defmodule OollWeb.UserLive.Settings do
               /> Email me about messages and join requests (at most every 15 minutes)
             </label>
             <div class="row" style="justify-content:flex-end">
-              <.button variant="primary" phx-disable-with="Saving…">Save profile</.button>
+              <.button variant="primary">Save profile</.button>
             </div>
           </.form>
         </section>
@@ -173,7 +173,7 @@ defmodule OollWeb.UserLive.Settings do
               required
             />
             <div class="row" style="justify-content:flex-end">
-              <.button variant="ghost" phx-disable-with="Changing…">Change email</.button>
+              <.button variant="ghost">Change email</.button>
             </div>
           </.form>
         </section>
@@ -217,7 +217,7 @@ defmodule OollWeb.UserLive.Settings do
               spellcheck="false"
             />
             <div class="row" style="justify-content:flex-end">
-              <.button variant="ghost" phx-disable-with="Saving…">Save password</.button>
+              <.button variant="ghost">Save password</.button>
             </div>
           </.form>
         </section>

@@ -238,9 +238,6 @@ defmodule OollWeb.ValuationHubLive do
         <div class="row between" style="flex-wrap:wrap;gap:12px">
           <div>
             <.hlabel icon="chart" tag="h1" class="disc-title">Developer valuation</.hlabel>
-            <p class="t-sm muted" style="margin-top:2px">
-              A market estimate for any developer from public portfolio evidence and dated market reference data. It is not a salary offer, a skill test or a measure of human worth.
-            </p>
           </div>
           <div class="val-hub-actions">
             <.link navigate={~p"/developer-valuation"} class="val-hub-action" id="hub-my-valuation">
@@ -267,7 +264,6 @@ defmodule OollWeb.ValuationHubLive do
         <section class="card disc-panel val-hub-hero" id="hub-value">
           <div class="rail-head">
             <.hlabel icon="sparkles">Value a developer</.hlabel>
-            <span class="t-xs muted">public evidence only · temporary estimate</span>
           </div>
           <.form for={@form} id="hub-value-form" phx-change="suggest" phx-submit="value" class="val-hub-form">
             <div class="val-hub-input">
@@ -281,13 +277,10 @@ defmodule OollWeb.ValuationHubLive do
                 aria-label="GitHub username"
               />
             </div>
-            <button type="submit" class="btn btn-primary" phx-disable-with="Valuing…">
+            <button type="submit" class="btn btn-primary">
               <.ico name="sparkles" class="icon-14" /> Value
             </button>
           </.form>
-          <p class="t-xs muted" style="margin-top:8px">
-            Auto-suggests from people on Ooll and imported GitHub profiles. You can value any GitHub username, even one with no suggestion. A successful valuation imports the public profile into Ooll.
-          </p>
 
           <div :if={@suggestions != []} class="val-suggest" id="hub-suggestions" role="listbox">
             <button
