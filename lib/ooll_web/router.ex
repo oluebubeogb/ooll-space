@@ -144,6 +144,7 @@ defmodule OollWeb.Router do
       live "/terms", LegalLive, :terms
       live "/privacy", LegalLive, :privacy
       live "/valuation/share/:token", ValuationShareLive, :show
+      live "/valuation/compare/:token", CompareShareLive, :show
 
       # Inputs live at the root: ooll.space/98ueh2xw (8 chars, letters + digits).
       # Keep this last so app paths above always win.

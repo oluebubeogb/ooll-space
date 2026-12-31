@@ -9,13 +9,14 @@ defmodule Ooll.DeveloperValuation.Comparison do
     field :params, :map, default: %{}
     field :comparison_json, :map, default: %{}
     field :status, :string, default: "done"
+    field :share_token, :string
 
     timestamps(type: :utc_datetime)
   end
 
   def changeset(comparison, attrs) do
     comparison
-    |> cast(attrs, [:owner_user_id, :usernames, :params, :comparison_json, :status])
+    |> cast(attrs, [:owner_user_id, :usernames, :params, :comparison_json, :status, :share_token])
     |> validate_required([:owner_user_id, :usernames])
     |> validate_length(:usernames, min: 2, max: 5)
   end

@@ -794,8 +794,15 @@ defmodule Ooll.DeveloperValuationTest do
       assert is_binary(comparison["role_fit"])
 
       assert {:ok, saved} = Compare.save(user, ["octocat", "empty"], params(), comparison)
+      assert is_binary(saved.share_token) and byte_size(saved.share_token) > 10
       assert {:ok, loaded} = Compare.get_comparison(user, saved.id)
       assert loaded.owner_user_id == user.id
+
+      # The shared link returns the same frozen snapshot, with its date.
+      assert {:ok, shared} = Compare.get_shared(saved.share_token)
+      assert shared.id == saved.id
+      assert shared.comparison_json["generated_at"] == comparison["generated_at"]
+      assert {:error, :not_found} = Compare.get_shared("not-a-real-token")
 
       other = premium_user!()
       assert {:error, :not_found} = Compare.get_comparison(other, saved.id)

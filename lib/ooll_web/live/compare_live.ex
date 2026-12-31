@@ -9,7 +9,8 @@ defmodule OollWeb.CompareLive do
 
   alias Ooll.Accounts
   alias Ooll.DeveloperValuation
-  alias Ooll.DeveloperValuation.{Compare, Entitlements, Intel}
+  alias Ooll.DeveloperValuation.{Compare, Entitlements}
+  alias OollWeb.CompareTable
 
   @default_form %{"region" => "nigeria", "currency" => "NGN", "usernames" => ""}
 
@@ -29,6 +30,7 @@ defmodule OollWeb.CompareLive do
         form: @default_form,
         result: nil,
         comparison_id: nil,
+        share_url: nil,
         notes: %{},
         recent: Compare.list_comparisons(user)
       )
@@ -49,6 +51,7 @@ defmodule OollWeb.CompareLive do
         assign(socket,
           result: data,
           comparison_id: comparison.id,
+          share_url: share_path(comparison),
           form:
             Map.merge(@default_form, %{
               "region" => get_in(data, ["params", "region"]) || "nigeria",
@@ -93,6 +96,7 @@ defmodule OollWeb.CompareLive do
            form: form,
            result: comparison,
            comparison_id: saved && saved.id,
+           share_url: saved && share_path(saved),
            notes: Compare.notes_for(user, names),
            recent: Compare.list_comparisons(user)
          )
@@ -113,7 +117,8 @@ defmodule OollWeb.CompareLive do
          socket
          |> assign(
            recent: Compare.list_comparisons(user),
-           comparison_id: if(socket.assigns.comparison_id == deleted.id, do: nil, else: socket.assigns.comparison_id)
+           comparison_id: if(socket.assigns.comparison_id == deleted.id, do: nil, else: socket.assigns.comparison_id),
+           share_url: if(socket.assigns.comparison_id == deleted.id, do: nil, else: socket.assigns.share_url)
          )
          |> put_flash(:info, "Saved comparison deleted.")}
 
@@ -135,6 +140,11 @@ defmodule OollWeb.CompareLive do
         {:noreply, put_flash(socket, :error, error_message(reason))}
     end
   end
+
+  defp share_path(%{share_token: token}) when is_binary(token) and token != "",
+    do: "/valuation/compare/#{token}"
+
+  defp share_path(_), do: nil
 
   defp result_names(nil), do: []
 
@@ -232,84 +242,28 @@ defmodule OollWeb.CompareLive do
           </section>
         <% else %>
           <% rows = @result["developers"] || [] %>
-          <section class="card disc-panel val-section">
+          <CompareTable.table result={@result} />
+
+          <section :if={@share_url} class="card disc-panel val-section">
             <div class="rail-head">
-              <.hlabel icon="chart">Side-by-side comparison</.hlabel>
-              <span class="mono t-xs muted">{@result["params"]["region"]} · {@result["params"]["currency"]} · monthly</span>
+              <.hlabel icon="share">Share this snapshot</.hlabel>
+              <span class="tag tag-live">same result, same date</span>
             </div>
-            <p class="t-sm fg2" style="margin-top:8px">{@result["summary"]}</p>
-            <p class="t-sm" style="margin-top:4px">{@result["role_fit"]}</p>
-            <div class="table-wrap" style="margin-top:10px">
-              <table class="table disc-table">
-                <thead>
-                  <tr>
-                    <th>Signal</th>
-                    <th :for={row <- rows}>@{row["username"]}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td class="semi t-sm">Seniority</td>
-                    <td :for={row <- rows} class="t-sm">{row["seniority"] || "Not available"}</td>
-                  </tr>
-                  <tr>
-                    <td class="semi t-sm">Overall technical score</td>
-                    <td :for={row <- rows} class="mono t-sm">
-                      {if is_integer(row["overall_score"]), do: "#{row["overall_score"]}/100", else: "Not available"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="semi t-sm">Salary range (monthly)</td>
-                    <td :for={row <- rows} class="mono t-xs">
-                      {if get_in(row, ["salary", "available"]) == true,
-                        do: row["salary"]["range_text"],
-                        else: "Not available"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="semi t-sm">Original work share</td>
-                    <td :for={row <- rows} class="mono t-xs">
-                      {get_in(row, ["ownership", "original_work_percent"]) || 0}%
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="semi t-sm">Original repos / forks / merged PRs</td>
-                    <td :for={row <- rows} class="mono t-xs">
-                      {get_in(row, ["ownership", "original_count"]) || 0} / {get_in(row, ["ownership", "fork_count"]) || 0} / {get_in(row, ["ownership", "merged_pr_count"]) || 0}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="semi t-sm">Activity consistency</td>
-                    <td :for={row <- rows} class="mono t-xs">
-                      {if is_integer(get_in(row, ["consistency", "score"])),
-                        do: "#{get_in(row, ["consistency", "score"])}/100",
-                        else: "Not available"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="semi t-sm">Role fit: backend</td>
-                    <td :for={row <- rows} class="mono t-xs">{fit_cell(row, "backend")}</td>
-                  </tr>
-                  <tr>
-                    <td class="semi t-sm">Role fit: frontend</td>
-                    <td :for={row <- rows} class="mono t-xs">{fit_cell(row, "frontend")}</td>
-                  </tr>
-                  <tr>
-                    <td class="semi t-sm">Role fit: platform / DevOps</td>
-                    <td :for={row <- rows} class="mono t-xs">{fit_cell(row, "platform")}</td>
-                  </tr>
-                  <tr>
-                    <td class="semi t-sm">Role fit: general software</td>
-                    <td :for={row <- rows} class="mono t-xs">{fit_cell(row, "general")}</td>
-                  </tr>
-                  <tr :for={i <- 0..7}>
-                    <td class="semi t-sm">{comp_label(@result, i)}</td>
-                    <td :for={row <- rows} class="mono t-xs">{comp_cell(row, i)}</td>
-                  </tr>
-                </tbody>
-              </table>
+            <p class="t-sm muted" style="margin-top:8px">
+              Anyone who opens this link sees this exact snapshot and its date. It does not recalculate live.
+              Private recruiter notes are never shown on the link.
+            </p>
+            <div class="mono t-xs" style="margin-top:8px;word-break:break-all">
+              {OollWeb.Endpoint.url()}{@share_url}
             </div>
-            <p class="t-xs muted" style="margin-top:8px">{@result["note"]}</p>
+            <div class="row gap8" style="flex-wrap:wrap;margin-top:8px">
+              <button type="button" class="btn btn-soft" data-copy={OollWeb.Endpoint.url() <> @share_url}>
+                <.ico name="copy" class="icon-14" /><span data-copy-label>Copy link</span>
+              </button>
+              <a href={@share_url} target="_blank" rel="noopener noreferrer" class="btn btn-ghost">
+                <.ico name="eye" class="icon-14" /> Open shared view
+              </a>
+            </div>
           </section>
 
           <section :if={(@result["failed"] || []) != []} class="card disc-panel val-section">
@@ -385,48 +339,33 @@ defmodule OollWeb.CompareLive do
                 </.link>
                 <span class="muted"> · {gmt1(c.inserted_at, "%d %b %Y %H:%M")} GMT+1</span>
               </span>
-              <button
-                type="button"
-                class="btn btn-ghost"
-                style="height:26px"
-                phx-click="delete_comparison"
-                phx-value-id={c.id}
-                data-confirm="Delete this saved comparison?"
-              >
-                <.ico name="trash" class="icon-14" /> Delete
-              </button>
+              <span class="row gap6" style="align-items:center">
+                <button
+                  :if={c.share_token}
+                  type="button"
+                  class="btn btn-ghost"
+                  style="height:26px"
+                  data-copy={OollWeb.Endpoint.url() <> "/valuation/compare/#{c.share_token}"}
+                >
+                  <.ico name="copy" class="icon-14" /><span data-copy-label>Copy link</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost"
+                  style="height:26px"
+                  phx-click="delete_comparison"
+                  phx-value-id={c.id}
+                  data-confirm="Delete this saved comparison?"
+                >
+                  <.ico name="trash" class="icon-14" /> Delete
+                </button>
+              </span>
             </li>
           </ul>
         </section>
       </div>
     </Layouts.app>
     """
-  end
-
-  defp fit_cell(row, key) do
-    case get_in(row, ["role_fit", key]) do
-      score when is_integer(score) -> "#{score}/100"
-      _ -> "—"
-    end
-  end
-
-  defp comp_label(result, index) do
-    first = List.first(result["developers"] || []) || %{}
-
-    case Enum.at(first["competencies"] || [], index) do
-      %{"label" => label} -> label
-      _ -> (Enum.at(Intel.competencies(), index) || %{})["label"] || "Competency #{index + 1}"
-    end
-  end
-
-  defp comp_cell(row, index) do
-    case Enum.at(row["competencies"] || [], index) do
-      %{"score" => score, "confidence" => confidence} when is_integer(score) ->
-        "#{score}/100 · #{confidence}"
-
-      _ ->
-        "Insufficient public evidence"
-    end
   end
 
   attr :id, :string, required: true

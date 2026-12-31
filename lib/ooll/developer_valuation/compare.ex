@@ -83,10 +83,28 @@ defmodule Ooll.DeveloperValuation.Compare do
       usernames: usernames,
       params: params,
       comparison_json: comparison,
-      status: "done"
+      status: "done",
+      share_token: new_share_token()
     })
     |> Repo.insert()
   end
+
+  defp new_share_token do
+    :crypto.strong_rand_bytes(18) |> Base.url_encode64(padding: false)
+  end
+
+  @doc """
+  Public lookup by share token. Returns the saved snapshot as it was taken.
+  It never recalculates. Deleting the comparison stops the link.
+  """
+  def get_shared(token) when is_binary(token) and byte_size(token) > 0 do
+    case Repo.get_by(Comparison, share_token: token) do
+      %Comparison{} = comparison -> {:ok, comparison}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  def get_shared(_), do: {:error, :not_found}
 
   def list_comparisons(user, limit \\ 10) do
     Repo.all(
