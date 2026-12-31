@@ -70,9 +70,24 @@ defmodule Ooll.DeveloperValuation.Pdf do
       {:text, 10, "Role: #{human(report["selected"]["role"])} - seniority class: #{get_in(report, ["seniority_assessment", "classification"]) || "not available"}"},
       {:text, 10, "Overall technical score: #{o["technical_score"] || "not available"}/100 - original work share: #{o["original_work_percent"] || 0}%"},
       {:text, 10, "Public repositories considered: #{o["public_repositories"] || 0}"},
+      compensation_line(report),
       {:text, 9, "Data source: " <> if(o["live"] == true, do: "fresh public GitHub fetch on #{date_text(o["fetched_at"])}", else: "stored public metadata (live fetch was not available)")},
       {:spaced, 9, o["summary"]}
     ])
+  end
+
+  defp compensation_line(report) do
+    comp = report["compensation"] || %{}
+
+    if comp["available"] == true and is_integer(comp["min"]) and is_integer(comp["max"]) do
+      region =
+        Ooll.DeveloperValuation.label("regions", get_in(report, ["selected", "region"]) || "")
+
+      {:text, 10,
+       "Market compensation estimate: #{comp["currency"]} #{short_money(comp["min"])} - #{comp["currency"]} #{short_money(comp["max"])} per month (#{String.downcase(to_string(comp["basis"] || "gross"))}, #{region})."}
+    else
+      {:text, 10, "Market compensation estimate: not available"}
+    end
   end
 
   defp ownership_lines(report) do
@@ -254,6 +269,18 @@ defmodule Ooll.DeveloperValuation.Pdf do
 
   defp date_text(other), do: to_string(other)
 
+  defp short_money(n) when is_integer(n) and n >= 1_000_000 do
+    m = n / 1_000_000
+    if m == Float.round(m), do: "#{trunc(m)}m", else: "#{Float.round(m, 1)}m"
+  end
+
+  defp short_money(n) when is_integer(n) and n >= 1_000 do
+    k = n / 1_000
+    if k == Float.round(k), do: "#{trunc(k)}k", else: "#{Float.round(k, 1)}k"
+  end
+
+  defp short_money(n), do: to_string(n)
+
   defp wrap(text, style, size) do
     text
     |> to_string()
@@ -361,6 +388,23 @@ defmodule Ooll.DeveloperValuation.Pdf do
     assemble(objects, 4 + n * 2)
   end
 
+  # Notebook-style page: light horizontal ruled lines and a green accent bar,
+  # close to the valuation page look.
+  defp page_background do
+    rules =
+      0..(@lines_per_page - 1)
+      |> Enum.map(fn i ->
+        y = @height - @margin - i * @line_height - 4
+        "#{@margin} #{y} #{@width - @margin * 2} 0.5 re f\n"
+      end)
+
+    IO.iodata_to_binary([
+      "q\n0.90 0.89 0.86 rg\n",
+      rules,
+      "0.10 0.38 0.30 rg\n#{@margin} #{@height - 30} #{@width - @margin * 2} 3 re f\nQ\n"
+    ])
+  end
+
   defp page_stream(lines) do
     {chunks, _y} =
       Enum.reduce(lines, {[], @height - @margin}, fn line, {acc, y} ->
@@ -372,14 +416,15 @@ defmodule Ooll.DeveloperValuation.Pdf do
           end
 
         font = if style == :bold, do: "F2", else: "F1"
+        color = if style == :bold and size >= 12, do: "0.10 0.38 0.30 rg", else: "0 g"
 
         cmd =
-          "BT /#{font} #{size} Tf 1 0 0 1 #{@margin} #{y} Tm (#{escape(text)}) Tj ET\n"
+          "BT #{color} /#{font} #{size} Tf 1 0 0 1 #{@margin} #{y} Tm (#{escape(text)}) Tj ET\n"
 
         {[cmd | acc], y - @line_height}
       end)
 
-    IO.iodata_to_binary(Enum.reverse(chunks))
+    IO.iodata_to_binary([page_background(), Enum.reverse(chunks)])
   end
 
   defp assemble(objects, size) do

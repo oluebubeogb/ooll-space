@@ -1776,6 +1776,12 @@ html[data-theme="dark"] .vb.unclaimed path.k{stroke:#0E1116}
 .val-hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px;margin-top:12px;background:var(--bg-elev);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
 .val-hero-main{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .val-range{font-size:34px;font-weight:700;letter-spacing:-0.02em;line-height:1.1}
+.val-salary{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:14px;margin-top:10px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.val-salary-col .l{font-size:11px;color:var(--fg-3);line-height:1.4}
+.val-salary-col.right{text-align:right}
+.val-salary-money{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.val-salary-money .val-range{font-size:26px}
+.val-salary-div{display:inline-block;width:1px;height:30px;background:var(--line-2)}
 .val-cur{font-size:16px;font-weight:600;color:var(--fg-2);margin-left:4px}
 .val-hero-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start}
 .val-metric{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
@@ -1816,4 +1822,7 @@ ol.val-list{list-style:decimal}
   .val-grid,.val-grid-2{grid-template-columns:1fr}
   .val-public-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .val-range{font-size:28px}
+  .val-salary{grid-template-columns:1fr;gap:6px}
+  .val-salary-col.right{text-align:left}
+  .val-salary-money{flex-wrap:wrap}
 }

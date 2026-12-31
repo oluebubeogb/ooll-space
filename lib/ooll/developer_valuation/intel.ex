@@ -638,7 +638,7 @@ defmodule Ooll.DeveloperValuation.Intel do
   end
 
   defp seniority_assessment(score, ownership, originals, activities, professional, _live?) do
-    months = active_months(activities)
+    months = active_months(activities, originals)
     years = professional["years_experience"]
 
     score_band =
@@ -927,14 +927,19 @@ defmodule Ooll.DeveloperValuation.Intel do
     |> Enum.join(", ")
   end
 
-  defp active_months(activities) do
+  defp active_months(activities, repos \\ []) do
     cutoff = DateTime.add(DateTime.utc_now(:second), -365 * 86_400, :second)
 
-    activities
-    |> Enum.filter(fn a ->
-      a.source_created_at != nil and DateTime.compare(a.source_created_at, cutoff) != :lt
+    dates =
+      Enum.map(activities || [], fn a -> a.source_created_at end) ++
+        Enum.map(repos || [], fn r -> r.pushed_at end)
+
+    dates
+    |> Enum.filter(fn
+      %DateTime{} = at -> DateTime.compare(at, cutoff) != :lt
+      _ -> false
     end)
-    |> Enum.map(fn a -> {a.source_created_at.year, a.source_created_at.month} end)
+    |> Enum.map(fn at -> {at.year, at.month} end)
     |> Enum.uniq()
     |> length()
   end

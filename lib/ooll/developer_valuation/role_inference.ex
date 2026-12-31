@@ -283,11 +283,13 @@ defmodule Ooll.DeveloperValuation.RoleInference do
       cutoff = DateTime.add(DateTime.utc_now(:second), -365 * 86_400, :second)
 
       active_months =
-        activities
-        |> Enum.filter(fn a ->
-          a.source_created_at != nil and DateTime.compare(a.source_created_at, cutoff) != :lt
+        (Enum.map(activities, fn a -> a.source_created_at end) ++
+           Enum.map(repos, fn r -> r.pushed_at end))
+        |> Enum.filter(fn
+          %DateTime{} = at -> DateTime.compare(at, cutoff) != :lt
+          _ -> false
         end)
-        |> Enum.map(fn a -> {a.source_created_at.year, a.source_created_at.month} end)
+        |> Enum.map(fn at -> {at.year, at.month} end)
         |> Enum.uniq()
         |> length()
 

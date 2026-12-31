@@ -48,6 +48,7 @@ defmodule Ooll.DeveloperValuation.LiveSource do
           end)
 
         commit_activities = Enum.flat_map(originals, fn repo -> commit_events(repo, login, now) end)
+        release_activities = Enum.flat_map(originals, fn repo -> release_events(repo) end)
 
         {fork_commits, fork_diffs} =
           Enum.reduce(forks, {%{}, %{}}, fn repo, {counts, diffs} ->
@@ -79,7 +80,7 @@ defmodule Ooll.DeveloperValuation.LiveSource do
            profile: normalize_profile(user, login),
            repos: repos,
            source_repo_count: length(originals),
-           activities: commit_activities,
+           activities: commit_activities ++ release_activities,
            context: %{
              "live" => true,
              "fetched_at" => DateTime.to_iso8601(now),
@@ -395,11 +396,11 @@ defmodule Ooll.DeveloperValuation.LiveSource do
   end
 
   defp commit_events(%Repository{} = repo, login, now) do
-    case call(:list_commits, [repo_owner(repo), repo.name, [author: login, per_page: 20]]) do
+    case call(:list_commits, [repo_owner(repo), repo.name, [author: login, per_page: 100]]) do
       {:ok, list} when is_list(list) ->
         list
         |> Enum.filter(fn c -> is_map(c) and commit_by?(c, login) end)
-        |> Enum.take(20)
+        |> Enum.take(100)
         |> Enum.map(fn c ->
           at = commit_time(c) || now
 
@@ -417,6 +418,82 @@ defmodule Ooll.DeveloperValuation.LiveSource do
       _ ->
         []
     end
+  end
+
+  # ---------------------------------------------------------------- releases / tags
+
+  # Public releases and tags from the analysed repositories. A tag that has no
+  # release is counted too, so release discipline is not under-counted.
+  defp release_events(%Repository{} = repo) do
+    owner = repo_owner(repo)
+
+    {releases, release_tags} =
+      case call(:list_releases, [owner, repo.name, [per_page: 30]]) do
+        {:ok, list} when is_list(list) ->
+          rows =
+            list
+            |> Enum.filter(fn r -> is_map(r) and r["draft"] != true end)
+            |> Enum.map(fn r ->
+              tag = r["tag_name"]
+              id = r["id"] || tag || :erlang.phash2(r)
+
+              %Activity{
+                github_repository_id: repo.id || repo.github_repo_id,
+                external_event_id: "live-release:#{repo.full_name}:#{id}",
+                event_type: "release",
+                source_url: r["html_url"] || repo.html_url,
+                source_created_at: parse_time(r["published_at"]) || parse_time(r["created_at"]),
+                payload: %{"live" => true, "repo" => repo.full_name, "tag_name" => tag},
+                title: r["name"] || tag || "Release"
+              }
+            end)
+
+          {rows, MapSet.new(Enum.map(rows, fn a -> a.payload["tag_name"] end))}
+
+        _ ->
+          {[], MapSet.new()}
+      end
+
+    tags =
+      case call(:list_tags, [owner, repo.name, [per_page: 30]]) do
+        {:ok, list} when is_list(list) ->
+          list
+          |> Enum.filter(fn t -> is_map(t) and is_binary(t["name"]) end)
+          |> Enum.reject(fn t -> MapSet.member?(release_tags, t["name"]) end)
+          |> Enum.take(15)
+          |> Enum.with_index()
+          |> Enum.map(fn {t, i} -> tag_event(repo, owner, t, i < 3) end)
+          |> Enum.reject(&is_nil/1)
+
+        _ ->
+          []
+      end
+
+    releases ++ tags
+  end
+
+  defp tag_event(%Repository{} = repo, owner, tag, fetch_date?) do
+    name = tag["name"]
+    sha = get_in(tag, ["commit", "sha"])
+
+    at =
+      if fetch_date? do
+        case is_binary(sha) && call(:get_commit, [owner, repo.name, sha]) do
+          {:ok, %{"commit" => %{"author" => %{"date" => date}}}} -> parse_time(date)
+          {:ok, %{"commit" => %{"committer" => %{"date" => date}}}} -> parse_time(date)
+          _ -> nil
+        end
+      end
+
+    %Activity{
+      github_repository_id: repo.id || repo.github_repo_id,
+      external_event_id: "live-tag:#{repo.full_name}:#{name}",
+      event_type: "release",
+      source_url: "https://github.com/#{repo.full_name}/releases/tag/#{URI.encode_www_form(to_string(name))}",
+      source_created_at: at || repo.pushed_at || DateTime.utc_now(:second),
+      payload: %{"live" => true, "repo" => repo.full_name, "tag_name" => name, "tag_only" => true},
+      title: "Tag #{name}"
+    }
   end
 
   defp commit_by?(commit, login) do

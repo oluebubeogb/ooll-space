@@ -2,6 +2,7 @@ defmodule OollWeb.ValuationFullReport do
   @moduledoc "Renders the full Developer Valuation report in the standard 9-section order."
   use Phoenix.Component
 
+  import OollWeb.Format
   import OollWeb.UI
 
   attr :r, :map, required: true
@@ -162,9 +163,24 @@ defmodule OollWeb.ValuationFullReport do
           <span class="tag" :if={@salary["available"] == true}>single range</span>
           <span class="tag tag-early" :if={@salary["available"] != true}>not available</span>
         </div>
-        <p :if={@salary["available"] == true} class="t-sm muted" style="margin-top:8px">{@salary["heading"] || "Estimated monthly salary"}</p>
-        <div :if={@salary["available"] == true} class="val-range">{@salary["range_text"]}</div>
-        <p class="t-sm muted">{@salary["context_line"]}</p>
+        <div :if={@salary["available"] == true} class="val-salary">
+          <div class="val-salary-col">
+            <div class="l">{@salary["heading"] || "Estimated monthly salary"}</div>
+          </div>
+          <div class="val-salary-money">
+            <span class="val-range">{short_money(@salary["min"])}</span>
+            <span class="val-salary-div"></span>
+            <span class="val-range">{short_money(@salary["max"])}</span>
+            <span class="val-cur">{@salary["currency"]}</span>
+          </div>
+          <div class="val-salary-col right">
+            <div class="l">{@salary["context_line"]}</div>
+          </div>
+        </div>
+        <p :if={@salary["available"] != true} class="t-sm muted" style="margin-top:8px">
+          {@salary["heading"] || "Estimated monthly salary"]}
+        </p>
+        <p :if={@salary["available"] != true} class="t-sm muted">{@salary["context_line"]}</p>
         <p :if={@salary["available"] != true} class="t-sm fg2">
           No market reference range is available for this cohort. Ooll does not invent a salary.
         </p>

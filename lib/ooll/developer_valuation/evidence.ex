@@ -100,13 +100,11 @@ defmodule Ooll.DeveloperValuation.Evidence do
     cutoff365 = DateTime.add(now, -365 * 86_400, :second)
 
     active_months =
-      activities
-      |> Enum.filter(fn a ->
-        a.source_created_at != nil and DateTime.compare(a.source_created_at, cutoff365) != :lt
-      end)
-      |> Enum.map(fn a -> {a.source_created_at.year, a.source_created_at.month} end)
-      |> Enum.uniq()
-      |> length()
+      months_in_window(
+        Enum.map(activities, fn a -> a.source_created_at end) ++
+          Enum.map(active, fn r -> r.pushed_at end),
+        cutoff365
+      )
 
     n_active = length(active)
     n_releases = length(releases)
@@ -377,6 +375,18 @@ defmodule Ooll.DeveloperValuation.Evidence do
       insufficient?: insufficient?,
       professional: professional
     }
+  end
+
+  # Distinct months with activity or a repository push in the last 12 months.
+  defp months_in_window(dates, cutoff) do
+    dates
+    |> Enum.filter(fn
+      %DateTime{} = at -> DateTime.compare(at, cutoff) != :lt
+      _ -> false
+    end)
+    |> Enum.map(fn at -> {at.year, at.month} end)
+    |> Enum.uniq()
+    |> length()
   end
 
   defp profile_readme?(repo, login) when is_binary(login) and login != "" do

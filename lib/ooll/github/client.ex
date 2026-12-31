@@ -48,6 +48,15 @@ defmodule Ooll.GitHub.Client do
     get("/repos/#{URI.encode_www_form(owner)}/#{URI.encode_www_form(repo)}/releases?" <> URI.encode_query(params))
   end
 
+  def list_tags(owner, repo, opts \\ []) do
+    params = %{
+      "per_page" => Keyword.get(opts, :per_page, 30),
+      "page" => Keyword.get(opts, :page, 1)
+    }
+
+    get("/repos/#{URI.encode_www_form(owner)}/#{URI.encode_www_form(repo)}/tags?" <> URI.encode_query(params))
+  end
+
   def list_commits(owner, repo, opts \\ []) do
     params =
       %{"per_page" => Keyword.get(opts, :per_page, 20), "page" => Keyword.get(opts, :page, 1)}

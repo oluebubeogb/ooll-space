@@ -341,12 +341,35 @@ defmodule Ooll.DeveloperValuation do
         by_github_id = Map.new(stored, fn r -> {r.github_repo_id, r.id} end)
         repos = Enum.map(snap.repos, fn r -> %{r | id: Map.get(by_github_id, r.github_repo_id)} end)
         effective = %{profile | last_synced_at: DateTime.utc_now(:second)}
-        activities = stored_activity ++ snap.activities
+        activities = merge_activities(stored_activity, snap.activities)
         {effective, repos, activities, snap.context}
 
       _ ->
         {profile, stored, stored_activity, offline_context()}
     end
+  end
+
+  # Live rows are added to stored rows once. A release that is already stored is
+  # not counted a second time.
+  defp merge_activities(stored, live) do
+    seen =
+      stored
+      |> Enum.filter(fn a -> a.event_type == "release" end)
+      |> Enum.map(fn a -> {a.event_type, a.source_url} end)
+      |> MapSet.new()
+
+    {acc, _seen} =
+      Enum.reduce(live, {stored, seen}, fn a, {list, seen} ->
+        key = {a.event_type, a.source_url}
+
+        if a.event_type == "release" and MapSet.member?(seen, key) do
+          {list, seen}
+        else
+          {[a | list], if(a.event_type == "release", do: MapSet.put(seen, key), else: seen)}
+        end
+      end)
+
+    acc
   end
 
   defp insert_snapshot(
