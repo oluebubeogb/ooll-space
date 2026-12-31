@@ -356,6 +356,7 @@
   /* Page sections: one rhythm between label and content, and between sections */
   .search-sec { display: flex; flex-direction: column; gap: 10px; margin-top: 26px; }
   .search-sec > .h-label { margin-bottom: 2px; }
+  .space-sec > .h-label { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
   .page-mid > .tabs + .search-sec, .page-mid > .empty + .search-sec { margin-top: 20px; }
   .page-mid > header + .search-sec, .page-mid > .row + .search-sec { margin-top: 8px; }
   .search-sec > .empty { padding: 28px 20px; }

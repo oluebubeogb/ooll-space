@@ -99,11 +99,11 @@ defmodule OollWeb.SpaceLive.Index do
             class="icon-14"
           /> New Space</.link>
         </div>
-        <section :if={@mine != []} class="search-sec">
+        <section :if={@mine != []} class="search-sec space-sec">
           <.hlabel icon="spaces">Your Spaces</.hlabel>
           <div class="gh-list"><.space_card :for={s <- @mine} space={s} /></div>
         </section>
-        <section class="search-sec">
+        <section class="search-sec space-sec">
           <.hlabel icon="globe">Public Spaces</.hlabel>
           <div class="gh-list"><.space_card :for={s <- @public} space={s} /></div>
           <p :if={@public == []} class="empty">No public Spaces yet. Start the first one.</p>
