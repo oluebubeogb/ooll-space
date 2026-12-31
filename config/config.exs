@@ -93,6 +93,10 @@ config :ooll, :github_discovery_batch_limit, 25
 # Developer valuation (Profile -> Developer Valuation). Premium reads users.premium_until.
 config :ooll, :developer_valuation_enabled, true
 
+# Space meetings (audio + screen share through LiveKit). LIVEKIT_* comes from runtime.exs.
+config :ooll, :meetings_enabled, true
+config :ooll, :livekit, url: nil, api_key: nil, api_secret: nil, room_prefix: "ooll"
+
 # Configure esbuild (the version is required)
 config :esbuild,
   version: "0.25.4",

@@ -98,4 +98,7 @@ Set `RUN_MIGRATIONS=false` to skip the automatic migration on start (e.g. when r
 | `GITHUB_DISCOVERY_BATCH_LIMIT` | no | `25` | maximum candidates per discovery run |
 | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | no | — | optional LLM genre classifier |
 | `TERMII_ENABLED`, `TERMII_API_KEY` | no | `false` | phone OTP seam (not wired into sign-up yet) |
+| `MEETINGS_ENABLED` | no | `true` | set `false` to hide Space meeting buttons |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | for meetings | — | LiveKit media server; without these the meeting page shows a setup notice |
+| `LIVEKIT_ROOM_PREFIX` | no | `ooll` | prefix for server-generated room names |
 | `RUN_MIGRATIONS` | no | `true` | migrate on start |

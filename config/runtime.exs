@@ -95,6 +95,15 @@ config :ooll, :github_auto_publish_enabled, bool.("GITHUB_AUTO_PUBLISH_ENABLED",
 config :ooll, :github_discovery_batch_limit, String.to_integer(env.("GITHUB_DISCOVERY_BATCH_LIMIT", "25"))
 config :ooll, :developer_valuation_enabled, bool.("DEVELOPER_VALUATION_ENABLED", true)
 
+# Space meetings: LiveKit media server (tokens are signed by this app).
+config :ooll, :meetings_enabled, bool.("MEETINGS_ENABLED", true)
+
+config :ooll, :livekit,
+  url: env.("LIVEKIT_URL", nil),
+  api_key: env.("LIVEKIT_API_KEY", nil),
+  api_secret: env.("LIVEKIT_API_SECRET", nil),
+  room_prefix: env.("LIVEKIT_ROOM_PREFIX", "ooll")
+
 # Phone OTP through Termii (disabled by default; seam only)
 config :ooll, :termii,
   enabled: bool.("TERMII_ENABLED", false),

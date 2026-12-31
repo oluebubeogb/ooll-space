@@ -2,7 +2,7 @@ defmodule OollWeb.SpaceLive.Show do
   @moduledoc "A Space: channels, real-time chat with shared inputs, members and presence."
   use OollWeb, :live_view
 
-  alias Ooll.{Spaces, RateLimit}
+  alias Ooll.{Spaces, Meetings, RateLimit}
   alias OollWeb.{LiveHooks, Presence}
 
   @impl true
@@ -29,7 +29,9 @@ defmodule OollWeb.SpaceLive.Show do
        typing: %{},
        online: MapSet.new(),
        new_channel: false,
-       edit_pin: false
+       edit_pin: false,
+       schedule_meeting: false,
+       meeting_settings_open: false
      )
      |> assign(
        meta: %{title: "#{space.name} · Space on ooll.space", description: space.description}
@@ -55,7 +57,20 @@ defmodule OollWeb.SpaceLive.Show do
       my_spaces: if(user, do: Spaces.list_for_user(user), else: Spaces.list_public(8)),
       members: Spaces.members(space, 30),
       pending: if(admin, do: Spaces.pending_members(space), else: []),
-      channels: Spaces.channels(space, user)
+      channels: Spaces.channels(space, user),
+      can_start_meeting: user && Meetings.enabled?() && Meetings.can_start_meeting?(space, user),
+      meetings_enabled: Meetings.enabled?(),
+      active_meetings:
+        if(user && match?(%{status: "active"}, m),
+          do: Meetings.active_for_space(space),
+          else: []
+        ),
+      upcoming_meetings:
+        if(user && match?(%{status: "active"}, m),
+          do: Meetings.upcoming_for_space(space),
+          else: []
+        ),
+      meeting_settings: Meetings.settings(space)
     )
   end
 
@@ -234,6 +249,130 @@ defmodule OollWeb.SpaceLive.Show do
     end
   end
 
+  def handle_event("start-meeting", _, socket) do
+    user = LiveHooks.current_user(socket)
+
+    with true <- socket.assigns.can_start_meeting,
+         {:ok, meeting} <-
+           Meetings.create_instant(socket.assigns.space, user, %{
+             "channel_id" => socket.assigns.channel && socket.assigns.channel.id,
+             "title" => "#{socket.assigns.space.name} meeting"
+           }) do
+      {:noreply, push_navigate(socket, to: ~p"/m/#{meeting.id}")}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "You cannot start a meeting here.")}
+    end
+  end
+
+  def handle_event("start-meeting-now", %{"id" => id}, socket) do
+    user = LiveHooks.current_user(socket)
+
+    with true <- socket.assigns.member,
+         meeting when not is_nil(meeting) <- Meetings.get(parse_id(id)),
+         true <- meeting.space_id == socket.assigns.space.id,
+         {:ok, meeting} <- Meetings.start_meeting(meeting, user) do
+      {:noreply, push_navigate(socket, to: ~p"/m/#{meeting.id}")}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Could not start this meeting.")}
+    end
+  end
+
+  def handle_event("cancel-meeting", %{"id" => id}, socket) do
+    user = LiveHooks.current_user(socket)
+    meeting = Meetings.get(parse_id(id))
+
+    if meeting && meeting.space_id == socket.assigns.space.id do
+      Meetings.cancel_meeting(meeting, user)
+    end
+
+    {:noreply, socket |> put_flash(:info, "Meeting cancelled") |> reload_meetings()}
+  end
+
+  def handle_event("toggle-schedule", _, socket),
+    do: {:noreply, update(socket, :schedule_meeting, &(!&1))}
+
+  def handle_event("schedule-meeting", %{"meeting" => attrs}, socket) do
+    user = LiveHooks.current_user(socket)
+
+    with true <- socket.assigns.can_start_meeting,
+         :ok <- RateLimit.check(:post, user.id),
+         {:ok, meeting} <- Meetings.schedule(socket.assigns.space, user, attrs) do
+      {:noreply,
+       socket
+       |> assign(schedule_meeting: false)
+       |> reload_meetings()
+       |> put_flash(
+         :info,
+         "Meeting scheduled for #{Calendar.strftime(meeting.scheduled_at, "%d %b %Y %H:%M")} UTC"
+       )}
+    else
+      {:error, :rate_limited} ->
+        {:noreply, put_flash(socket, :error, "You're sending fast. Wait a few seconds.")}
+
+      {:error, :invalid_datetime} ->
+        {:noreply, put_flash(socket, :error, "Enter a valid date and time.")}
+
+      {:error, :in_past} ->
+        {:noreply, put_flash(socket, :error, "Pick a time in the future.")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Could not schedule this meeting.")}
+    end
+  end
+
+  def handle_event("toggle-meeting-settings", _, socket),
+    do: {:noreply, update(socket, :meeting_settings_open, &(!&1))}
+
+  def handle_event("save-meeting-settings", %{"settings" => attrs}, socket) do
+    user = LiveHooks.current_user(socket)
+
+    case Meetings.update_space_settings(socket.assigns.space, user, attrs) do
+      {:ok, _space} ->
+        space = Spaces.get_space_by_slug(socket.assigns.space.slug) || socket.assigns.space
+
+        {:noreply,
+         socket
+         |> assign(space: space)
+         |> load_membership()
+         |> put_flash(:info, "Meeting settings saved")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Could not save meeting settings.")}
+    end
+  end
+
+  defp parse_id(id) do
+    case Integer.parse(to_string(id)) do
+      {n, _} -> n
+      :error -> nil
+    end
+  end
+
+  defp reload_meetings(socket) do
+    space = socket.assigns.space
+    user = LiveHooks.current_user(socket)
+
+    if user && socket.assigns.member do
+      assign(socket,
+        active_meetings: Meetings.active_for_space(space),
+        upcoming_meetings: Meetings.upcoming_for_space(space)
+      )
+    else
+      socket
+    end
+  end
+
+  @impl true
+  def handle_info({event, _meeting}, socket)
+      when event in [
+             :meeting_created,
+             :meeting_started,
+             :meeting_waiting,
+             :meeting_ended,
+             :meeting_cancelled
+           ],
+      do: {:noreply, reload_meetings(socket)}
+
   @impl true
   def handle_info({:new_message, msg}, socket) do
     user = LiveHooks.current_user(socket)
@@ -363,7 +502,10 @@ defmodule OollWeb.SpaceLive.Show do
             patch={~p"/s/#{@space.slug}/#{c.name}"}
             class={["chan", @channel && c.id == @channel.id && "active"]}
           >
-            <.ico name="chanhash" class="icon-14" /> {c.name}<span :if={c.unread > 0} class="unread">{c.unread}</span>
+            <.ico name="chanhash" class="icon-14" /> {c.name}<span
+              :if={Enum.any?(@active_meetings, &(&1.status == "live" && &1.channel_id == c.id))}
+              class="tag tag-live"
+            >live</span><span :if={c.unread > 0} class="unread">{c.unread}</span>
           </.link>
         </div>
       </:side>
@@ -386,6 +528,20 @@ defmodule OollWeb.SpaceLive.Show do
                 </div>
               </div>
               <div class="row gap8">
+                <button
+                  :if={@can_start_meeting && @channel}
+                  type="button"
+                  class="btn btn-primary"
+                  style="height:28px"
+                  phx-click="start-meeting"
+                ><.ico name="video" class="icon-14" /> Start meeting</button>
+                <button
+                  :if={@can_start_meeting}
+                  type="button"
+                  class="btn btn-soft"
+                  style="height:28px"
+                  phx-click="toggle-schedule"
+                ><.ico name="calendar" class="icon-14" /> Schedule</button>
                 <span :if={@channel.pinned} class="hint hide-m"><.ico name="pin" class="icon-12" />
                 1 pinned</span>
                 <button
@@ -398,6 +554,95 @@ defmodule OollWeb.SpaceLive.Show do
                 <button :if={!@member} type="button" class="btn btn-primary" phx-click="join">Join Space</button>
               </div>
             </div>
+            <div :if={@active_meetings != []} class="card" style="margin:10px;padding:10px 12px">
+              <div :for={m <- @active_meetings} class="row between gap8" style="margin:4px 0">
+                <div class="row gap8" style="min-width:0">
+                  <span class={if m.status == "live", do: "dot-on", else: "dot-off"}></span>
+                  <b class="truncate">{m.title}</b>
+                  <span class={"tag #{if m.status == "live", do: "tag-live", else: "tag-open"}"}>{m.status}</span>
+                </div>
+                <div class="row gap6">
+                  <button
+                    :if={m.status == "waiting" && @can_start_meeting}
+                    type="button"
+                    class="btn btn-primary"
+                    style="height:28px"
+                    phx-click="start-meeting-now"
+                    phx-value-id={m.id}
+                  >Start now</button>
+                  <.link
+                    :if={m.status == "live"}
+                    navigate={~p"/m/#{m.id}"}
+                    class="btn btn-primary"
+                    style="height:28px"
+                  >Join</.link>
+                </div>
+              </div>
+            </div>
+            <form
+              :if={@schedule_meeting && @can_start_meeting}
+              phx-submit="schedule-meeting"
+              class="card"
+              style="margin:10px;padding:12px"
+            >
+              <div class="row between" style="margin-bottom:8px">
+                <b class="semi t-sm">Schedule a meeting</b>
+                <button type="button" class="btn-icon" phx-click="toggle-schedule" aria-label="Close">
+                  <.ico name="close" class="icon-14" />
+                </button>
+              </div>
+              <div class="fgrid" style="gap:8px">
+                <input
+                  name="meeting[title]"
+                  class="input"
+                  maxlength="120"
+                  placeholder="Meeting title"
+                  required
+                />
+                <div class="fgrid two" style="gap:8px">
+                  <div>
+                    <label class="t-xs muted" for="meeting-at">Start time (UTC)</label>
+                    <input
+                      id="meeting-at"
+                      type="datetime-local"
+                      name="meeting[scheduled_at]"
+                      class="input"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label class="t-xs muted" for="meeting-mode">Start mode</label>
+                    <select id="meeting-mode" name="meeting[start_mode]" class="select">
+                      <option value="manual">Manual, host presses start</option>
+                      <option value="auto">Auto, starts at the time</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="fgrid two" style="gap:8px">
+                  <div>
+                    <label class="t-xs muted" for="meeting-channel">Channel (optional)</label>
+                    <select id="meeting-channel" name="meeting[channel_id]" class="select">
+                      <option value="">Whole Space</option>
+                      <option :for={c <- @channels} value={c.id}>{c.name}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="t-xs muted" for="meeting-desc">Notes (optional)</label>
+                    <input
+                      id="meeting-desc"
+                      name="meeting[description]"
+                      class="input"
+                      maxlength="2000"
+                      placeholder="What is this meeting about?"
+                    />
+                  </div>
+                </div>
+                <div class="row gap8" style="justify-content:flex-end">
+                  <button type="button" class="btn btn-ghost" phx-click="toggle-schedule">Cancel</button>
+                  <button class="btn btn-primary"><.ico name="calendar" class="icon-14" /> Schedule meeting</button>
+                </div>
+              </div>
+            </form>
             <div id="chat-body" class="chat-body" phx-hook="Chat" data-more={to_string(@more)}>
               <form :if={@edit_pin} phx-submit="save-pin" class="pin" style="display:block">
                 <textarea
@@ -524,6 +769,100 @@ defmodule OollWeb.SpaceLive.Show do
             phx-click="leave"
             data-confirm="Leave this Space?"
           >Leave Space</button>
+        </section>
+        <section :if={@member && @meetings_enabled} class="card rail-card">
+          <div class="rail-head">
+            <.hlabel icon="video">Meetings</.hlabel>
+          </div>
+          <p :if={@active_meetings == [] && @upcoming_meetings == []} class="t-xs muted">
+            No meetings yet.
+          </p>
+          <div
+            :for={m <- @active_meetings}
+            class="member"
+            style="justify-content:space-between"
+          >
+            <.link navigate={~p"/m/#{m.id}"} class="nm">{m.title}</.link>
+            <span class={"tag #{if m.status == "live", do: "tag-live", else: "tag-open"}"}>{m.status}</span>
+          </div>
+          <div
+            :for={m <- @upcoming_meetings}
+            class="member"
+            style="justify-content:space-between"
+          >
+            <.link navigate={~p"/m/#{m.id}"} class="nm">{m.title}</.link>
+            <span class="t-xs muted">{Calendar.strftime(m.scheduled_at, "%d %b %H:%M")} UTC</span>
+          </div>
+          <button
+            :if={@admin}
+            type="button"
+            class="btn btn-ghost mt8"
+            style="height:28px"
+            phx-click="toggle-meeting-settings"
+          ><.ico name="settings" class="icon-14" /> Meeting settings</button>
+        </section>
+        <section :if={@admin && @meeting_settings_open} class="card rail-card">
+          <div class="rail-head">
+            <.hlabel icon="settings">Meeting settings</.hlabel>
+          </div>
+          <form phx-submit="save-meeting-settings" class="fgrid" style="gap:8px">
+            <div>
+              <div class="t-xs muted">Roles that can start meetings</div>
+              <label
+                :for={r <- ~w(admin partner moderator member)}
+                class="row gap6 t-sm"
+                style="display:flex"
+              >
+                <input
+                  type="checkbox"
+                  name="settings[starter_roles][]"
+                  value={r}
+                  checked={r in (@space.meeting_starter_roles || ~w(admin partner moderator))}
+                /> {r}
+              </label>
+            </div>
+            <div>
+              <label for="meet-mode" class="t-xs muted">Default start mode</label>
+              <select id="meet-mode" name="settings[default_start_mode]" class="select">
+                <option
+                  value="manual"
+                  selected={(@meeting_settings["default_start_mode"]) == "manual"}
+                >Manual, host presses start</option>
+                <option value="auto" selected={(@meeting_settings["default_start_mode"]) == "auto"}>
+                  Auto, starts at the time
+                </option>
+              </select>
+            </div>
+            <label class="row gap6 t-sm" style="display:flex">
+              <input
+                type="checkbox"
+                name="settings[allow_screenshare]"
+                value="true"
+                checked={(@meeting_settings["allow_screenshare"]) != false}
+              /> Allow screen share
+            </label>
+            <label class="row gap6 t-sm" style="display:flex">
+              <input
+                type="checkbox"
+                name="settings[allow_video]"
+                value="true"
+                checked={(@meeting_settings["allow_video"]) == true}
+              /> Allow camera
+            </label>
+            <div>
+              <label for="meet-max" class="t-xs muted">Max participants</label>
+              <input
+                id="meet-max"
+                type="number"
+                min="2"
+                max="200"
+                name="settings[max_participants]"
+                value={(@meeting_settings["max_participants"])}
+                class="input"
+              />
+            </div>
+            <button class="btn btn-primary" style="height:28px">Save settings</button>
+          </form>
         </section>
         <section :if={@pending != []} class="card rail-card">
           <div class="rail-head">

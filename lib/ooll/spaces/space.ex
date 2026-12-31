@@ -15,6 +15,16 @@ defmodule Ooll.Spaces.Space do
     field :members_count, :integer, default: 0
     field :inputs_shared_count, :integer, default: 0
     field :topics, {:array, :string}, default: []
+    field :meeting_starter_roles, {:array, :string}, default: ["admin", "partner", "moderator"]
+
+    field :meeting_settings, :map,
+      default: %{
+        "default_start_mode" => "manual",
+        "allow_screenshare" => true,
+        "allow_video" => false,
+        "max_participants" => 50
+      }
+
     field :hidden_at, :utc_datetime
     has_many :channels, Ooll.Spaces.Channel, preload_order: [asc: :position]
     timestamps(type: :utc_datetime)

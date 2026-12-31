@@ -65,6 +65,7 @@ defmodule OollWeb.Router do
       live "/teams/new", TeamLive.Index, :new
       live "/teams/:slug", TeamLive.Show, :show
       live "/spaces/new", SpaceLive.Index, :new
+      live "/m/:id", MeetingLive, :show
     end
 
     live_session :admin,

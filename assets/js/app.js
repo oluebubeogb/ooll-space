@@ -4,10 +4,12 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/ooll"
 import topbar from "../vendor/topbar"
+import {LiveKitMeeting} from "./hooks/livekit_meeting"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 
 const Hooks = {}
+Hooks.LiveKitMeeting = LiveKitMeeting
 
 // ---------- Reactions: live counters + own state ----------
 function paintCounts({key, likes, dislikes, comments, state}) {

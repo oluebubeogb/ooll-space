@@ -198,7 +198,17 @@ defmodule OollWeb.Icons do
     "wallet" =>
       ~S|<rect x="3.5" y="7" width="17" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 10h17M16.5 14.5h2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7 7V5.8A2.3 2.3 0 0 1 9.3 3.5h7.4A2.3 2.3 0 0 1 19 5.8V7" fill="none" stroke="currentColor" stroke-width="1.6"/>|,
     "x" =>
-      ~S|<path d="M5 5l14 14M14.5 5H19l-6.2 7.1M9.5 19H5l6.4-7.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>|
+      ~S|<path d="M5 5l14 14M14.5 5H19l-6.2 7.1M9.5 19H5l6.4-7.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>|,
+    "video" =>
+      ~S|<rect x="3.5" y="6.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m15.5 10.5 5-3v9l-5-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>|,
+    "mic" =>
+      ~S|<rect x="9" y="3.5" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>|,
+    "mic-off" =>
+      ~S|<path d="M9 9v1.5a3 3 0 0 0 4.5 2.6M15 10V6.5a3 3 0 0 0-5.6-1.4M5.5 11.5A6.5 6.5 0 0 0 17 16M12 18v3M8.5 21h7M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>|,
+    "screen" =>
+      ~S|<rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 20.5h7M12 16.5v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>|,
+    "phone-off" =>
+      ~S|<path d="M4 4l16 16M8.5 4.5l2 4-2 2c.6 1.6 1.4 2.4 3 3l2-2 4 2 .2 3.2c-.4.6-1.4 1-2.4 1A13.5 13.5 0 0 1 5.8 8.2c0-1 .4-2 1-2.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>|
   }
 
   def names, do: Map.keys(@icons)

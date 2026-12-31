@@ -7,7 +7,7 @@ defmodule Ooll.Notifications do
   alias Ooll.Repo
   alias Ooll.Notifications.Notification
 
-  @email_kinds ~w(dm join_request join_accepted)
+  @email_kinds ~w(dm join_request join_accepted meeting_started meeting_waiting meeting_input_shared)
   # at most one email per user per kind in this window
   @email_window 15 * 60
 
@@ -72,6 +72,7 @@ defmodule Ooll.Notifications do
   end
 
   def url_for("dm", %{"conversation_id" => id}), do: "/messages/#{id}"
+  def url_for(_k, %{"meeting_id" => id}), do: "/m/#{id}"
 
   def url_for(k, %{"profile_id" => id})
       when k in ~w(github_profile_linked github_profile_conflict),
@@ -142,6 +143,10 @@ defmodule Ooll.Notifications do
       "reply" -> "#{who} replied in \"#{d["title"]}\""
       "new_input" -> "#{who} posted an input to #{d["project"]}: #{d["title"]}"
       "space_request" -> "#{who} asked to join #{d["space"]}"
+      "meeting_started" -> "#{who} started \"#{d["title"]}\" in #{d["space"]}"
+      "meeting_waiting" -> "\"#{d["title"]}\" in #{d["space"]} is waiting for a host"
+      "meeting_cancelled" -> "#{who} cancelled \"#{d["title"]}\" in #{d["space"]}"
+      "meeting_input_shared" -> "#{who} pinned \"#{d["input_title"]}\" in \"#{d["title"]}\""
       "verified" -> "You've been verified"
       "github_profile_linked" -> d["message"] || "A GitHub profile was auto-linked to an account"
       "github_profile_conflict" -> d["message"] || "A GitHub profile conflicts with an account"

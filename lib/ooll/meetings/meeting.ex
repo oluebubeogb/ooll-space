@@ -1,0 +1,78 @@
+defmodule Ooll.Meetings.Meeting do
+  @moduledoc "A meeting in a Space, optionally scoped to a channel."
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  @statuses ~w(scheduled waiting live ended cancelled)
+  @modes ~w(auto manual)
+
+  schema "space_meetings" do
+    belongs_to :space, Ooll.Spaces.Space
+    belongs_to :channel, Ooll.Spaces.Channel
+    field :title, :string
+    field :description, :string
+    field :status, :string, default: "scheduled"
+    field :start_mode, :string, default: "manual"
+    field :scheduled_at, :utc_datetime
+    field :started_at, :utc_datetime
+    field :ended_at, :utc_datetime
+    belongs_to :creator, Ooll.Accounts.User, foreign_key: :created_by_id
+    belongs_to :started_by, Ooll.Accounts.User
+    field :livekit_room_name, :string
+    field :max_participants, :integer, default: 50
+    field :settings, :map, default: %{}
+    timestamps(type: :utc_datetime)
+  end
+
+  def changeset(meeting, attrs) do
+    meeting
+    |> cast(attrs, [
+      :space_id,
+      :channel_id,
+      :title,
+      :description,
+      :status,
+      :start_mode,
+      :scheduled_at,
+      :started_at,
+      :ended_at,
+      :created_by_id,
+      :started_by_id,
+      :livekit_room_name,
+      :max_participants,
+      :settings
+    ])
+    |> validate_required([:space_id, :title, :status, :start_mode, :livekit_room_name, :created_by_id])
+    |> validate_length(:title, min: 1, max: 120)
+    |> validate_length(:description, max: 2000)
+    |> validate_inclusion(:status, @statuses)
+    |> validate_inclusion(:start_mode, @modes)
+    |> validate_number(:max_participants, greater_than_or_equal_to: 2, less_than_or_equal_to: 500)
+    |> unique_constraint(:livekit_room_name)
+    |> foreign_key_constraint(:channel_id)
+    |> foreign_key_constraint(:space_id)
+  end
+end
+
+defmodule Ooll.Meetings.Share do
+  @moduledoc "An Input pinned into a live meeting."
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  schema "space_meeting_shares" do
+    belongs_to :meeting, Ooll.Meetings.Meeting
+    belongs_to :input, Ooll.Inputs.Input
+    belongs_to :shared_by, Ooll.Accounts.User
+    field :focused, :boolean, default: false
+    field :position, :integer, default: 0
+    timestamps(type: :utc_datetime, updated_at: false)
+  end
+
+  def changeset(share, attrs) do
+    share
+    |> cast(attrs, [:meeting_id, :input_id, :shared_by_id, :focused, :position])
+    |> validate_required([:meeting_id, :input_id])
+    |> unique_constraint([:meeting_id, :input_id])
+    |> foreign_key_constraint(:input_id)
+  end
+end

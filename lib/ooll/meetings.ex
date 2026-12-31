@@ -1,0 +1,644 @@
+defmodule Ooll.Meetings do
+  @moduledoc """
+  Space meetings: instant and scheduled audio meetings, permissions, status
+  changes, Presence, notifications and Input sharing.
+  """
+  import Ecto.Query
+  alias Ooll.{Repo, Spaces, Notifications, LiveKit, ShortId}
+  alias Ooll.Accounts.User
+  alias Ooll.Spaces.{Space, SpaceMember, Channel}
+  alias Ooll.Meetings.{Meeting, Share}
+  alias Ooll.Inputs.Input
+
+  @starter_roles ~w(admin partner moderator member)
+  @default_roles ~w(admin partner moderator)
+  @active_statuses ~w(live waiting)
+
+  @default_settings %{
+    "default_start_mode" => "manual",
+    "allow_screenshare" => true,
+    "allow_video" => false,
+    "max_participants" => 50
+  }
+
+  def enabled?, do: Application.get_env(:ooll, :meetings_enabled, true) != false
+
+  def topic(meeting_id), do: "meeting:#{meeting_id}"
+  def presence_topic(meeting_id), do: "presence:meeting:#{meeting_id}"
+
+  ## Settings and permissions ------------------------------------------------
+
+  def starter_roles(%Space{} = space), do: space.meeting_starter_roles || @default_roles
+
+  def settings(%Space{} = space),
+    do: Map.merge(@default_settings, space.meeting_settings || %{})
+
+  def can_start_meeting?(%Space{} = space, %User{} = user) do
+    case Spaces.membership(space, user) do
+      %SpaceMember{status: "active", role: role} -> role in starter_roles(space)
+      _ -> false
+    end
+  end
+
+  def can_start_meeting?(_, _), do: false
+
+  def can_join_meeting?(%Meeting{} = meeting, %User{} = user) do
+    case space_of(meeting) do
+      nil -> false
+      space -> Spaces.member?(space, user)
+    end
+  end
+
+  def can_join_meeting?(_, _), do: false
+
+  def can_manage_meeting?(%Meeting{created_by_id: cid}, %User{id: uid}) when cid == uid, do: true
+
+  def can_manage_meeting?(%Meeting{} = meeting, %User{} = user) do
+    case space_of(meeting) do
+      nil ->
+        false
+
+      space ->
+        case Spaces.membership(space, user) do
+          %SpaceMember{status: "active", role: role} ->
+            role in ~w(admin moderator) or role in starter_roles(space)
+
+          _ ->
+            false
+        end
+    end
+  end
+
+  def can_manage_meeting?(_, _), do: false
+
+  def can_share_input?(%Meeting{status: "live"} = meeting, %User{} = user),
+    do: can_join_meeting?(meeting, user)
+
+  def can_share_input?(_, _), do: false
+
+  def can_focus_share?(%Meeting{} = meeting, %Share{} = share, %User{} = user) do
+    share.shared_by_id == user.id or can_manage_meeting?(meeting, user)
+  end
+
+  def can_focus_share?(_, _, _), do: false
+
+  ## Reads -------------------------------------------------------------------
+
+  def get(id) when is_integer(id) do
+    Repo.get(Meeting, id)
+    |> case do
+      nil -> nil
+      m -> Repo.preload(m, [:creator, :started_by, :channel, :space])
+    end
+  end
+
+  def get(_), do: nil
+
+  def get!(id) do
+    Repo.get!(Meeting, id)
+    |> Repo.preload([:creator, :started_by, :channel, :space])
+  end
+
+  def active_for_space(%Space{id: sid}) do
+    Repo.all(
+      from m in Meeting,
+        where: m.space_id == ^sid and m.status in ^@active_statuses,
+        order_by: [desc: m.started_at, desc: m.inserted_at]
+    )
+  end
+
+  def upcoming_for_space(%Space{id: sid}, limit \\ 5) do
+    now = DateTime.utc_now(:second)
+
+    Repo.all(
+      from m in Meeting,
+        where: m.space_id == ^sid and m.status == "scheduled" and m.scheduled_at >= ^now,
+        order_by: [asc: m.scheduled_at],
+        limit: ^limit,
+        preload: [:creator, :channel]
+    )
+  end
+
+  def past_for_space(%Space{id: sid}, limit \\ 10) do
+    Repo.all(
+      from m in Meeting,
+        where: m.space_id == ^sid and m.status in ["ended", "cancelled"],
+        order_by: [desc: m.updated_at],
+        limit: ^limit,
+        preload: [:creator, :channel]
+    )
+  end
+
+  ## Create instant ----------------------------------------------------------
+
+  def create_instant(%Space{} = space, %User{} = user, attrs \\ %{}) do
+    attrs = stringify(attrs)
+
+    cond do
+      not enabled?() ->
+        {:error, :disabled}
+
+      not can_start_meeting?(space, user) ->
+        {:error, :forbidden}
+
+      true ->
+        settings = settings(space)
+        now = DateTime.utc_now(:second)
+        channel = resolve_channel(space, attrs["channel_id"])
+
+        %Meeting{}
+        |> Meeting.changeset(%{
+          space_id: space.id,
+          channel_id: channel && channel.id,
+          title: title_for(attrs["title"], space),
+          description: description(attrs["description"]),
+          status: "live",
+          start_mode: "manual",
+          started_at: now,
+          started_by_id: user.id,
+          created_by_id: user.id,
+          livekit_room_name: LiveKit.room_name(space.id, ShortId.generate()),
+          max_participants: setting_integer(settings["max_participants"], 2, 500, 50),
+          settings: %{
+            "allow_screenshare" => settings["allow_screenshare"] != false,
+            "allow_video" => settings["allow_video"] == true
+          }
+        })
+        |> Repo.insert()
+        |> case do
+          {:ok, meeting} ->
+            meeting = get!(meeting.id)
+            broadcast(meeting, {:meeting_started, meeting})
+            notify_members(meeting, "meeting_started", user, meeting_data(meeting, space))
+            {:ok, meeting}
+
+          error ->
+            error
+        end
+    end
+  end
+
+  ## Schedule -----------------------------------------------------------------
+
+  def schedule(%Space{} = space, %User{} = user, attrs) do
+    attrs = stringify(attrs)
+
+    with true <- enabled?() || {:error, :disabled},
+         true <- can_start_meeting?(space, user) || {:error, :forbidden},
+         {:ok, scheduled_at} <- parse_datetime(attrs["scheduled_at"]),
+         :ok <- validate_future(scheduled_at),
+         {:ok, meeting} <- insert_scheduled(space, user, attrs, scheduled_at) do
+      enqueue_start(meeting)
+      meeting = get!(meeting.id)
+      broadcast(meeting, {:meeting_created, meeting})
+      {:ok, meeting}
+    end
+  end
+
+  defp insert_scheduled(space, user, attrs, scheduled_at) do
+    settings = settings(space)
+    channel = resolve_channel(space, attrs["channel_id"])
+
+    mode =
+      if attrs["start_mode"] in ~w(auto manual) do
+        attrs["start_mode"]
+      else
+        settings["default_start_mode"] || "manual"
+      end
+
+    %Meeting{}
+    |> Meeting.changeset(%{
+      space_id: space.id,
+      channel_id: channel && channel.id,
+      title: title_for(attrs["title"], space),
+      description: description(attrs["description"]),
+      status: "scheduled",
+      start_mode: mode,
+      scheduled_at: scheduled_at,
+      created_by_id: user.id,
+      livekit_room_name: LiveKit.room_name(space.id, ShortId.generate()),
+      max_participants: setting_integer(settings["max_participants"], 2, 500, 50),
+      settings: %{
+        "allow_screenshare" => settings["allow_screenshare"] != false,
+        "allow_video" => settings["allow_video"] == true
+      }
+    })
+    |> Repo.insert()
+  end
+
+  defp enqueue_start(%Meeting{scheduled_at: at, id: id}) do
+    delay = max(DateTime.diff(at, DateTime.utc_now(:second), :second), 0)
+
+    %{meeting_id: id}
+    |> Ooll.Workers.MeetingStarter.new(schedule_in: delay)
+    |> Oban.insert()
+  end
+
+  ## Status changes -----------------------------------------------------------
+
+  @doc "Permitted user starts a waiting or scheduled meeting now."
+  def start_meeting(%Meeting{} = meeting, %User{} = user) do
+    meeting = get!(meeting.id)
+    space = meeting.space
+
+    cond do
+      not enabled?() ->
+        {:error, :disabled}
+
+      meeting.status not in ~w(scheduled waiting) ->
+        {:error, :not_startable}
+
+      not can_start_meeting?(space, user) ->
+        {:error, :forbidden}
+
+      true ->
+        now = DateTime.utc_now(:second)
+
+        {:ok, updated} =
+          meeting
+          |> Ecto.Changeset.change(
+            status: "live",
+            started_at: meeting.started_at || now,
+            started_by_id: user.id
+          )
+          |> Repo.update()
+
+        updated = get!(updated.id)
+        broadcast(updated, {:meeting_started, updated})
+        notify_members(updated, "meeting_started", user, meeting_data(updated, space))
+        {:ok, updated}
+    end
+  end
+
+  @doc "Called by the scheduler at scheduled_at. Auto goes live, manual waits."
+  def scheduled_tick(%Meeting{} = meeting) do
+    meeting = get!(meeting.id)
+
+    if meeting.status == "scheduled" do
+      if meeting.start_mode == "auto" do
+        now = DateTime.utc_now(:second)
+
+        {:ok, updated} =
+          meeting
+          |> Ecto.Changeset.change(
+            status: "live",
+            started_at: now,
+            started_by_id: meeting.created_by_id
+          )
+          |> Repo.update()
+
+        updated = get!(updated.id)
+        broadcast(updated, {:meeting_started, updated})
+        notify_members(updated, "meeting_started", updated.creator, meeting_data(updated, updated.space))
+        :ok
+      else
+        {:ok, updated} =
+          meeting |> Ecto.Changeset.change(status: "waiting") |> Repo.update()
+
+        updated = get!(updated.id)
+        broadcast(updated, {:meeting_waiting, updated})
+        notify_members(updated, "meeting_waiting", updated.creator, meeting_data(updated, updated.space))
+        :ok
+      end
+    else
+      :ok
+    end
+  end
+
+  def end_meeting(%Meeting{} = meeting, %User{} = user) do
+    meeting = get!(meeting.id)
+
+    if can_manage_meeting?(meeting, user) do
+      now = DateTime.utc_now(:second)
+
+      {:ok, updated} =
+        meeting
+        |> Ecto.Changeset.change(status: "ended", ended_at: meeting.ended_at || now)
+        |> Repo.update()
+
+      updated = get!(updated.id)
+      broadcast(updated, {:meeting_ended, updated})
+      {:ok, updated}
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  def cancel_meeting(%Meeting{} = meeting, %User{} = user) do
+    meeting = get!(meeting.id)
+
+    cond do
+      not can_manage_meeting?(meeting, user) ->
+        {:error, :forbidden}
+
+      meeting.status not in ~w(scheduled waiting) ->
+        {:error, :not_cancellable}
+
+      true ->
+        {:ok, updated} =
+          meeting |> Ecto.Changeset.change(status: "cancelled") |> Repo.update()
+
+        updated = get!(updated.id)
+        broadcast(updated, {:meeting_cancelled, updated})
+        notify_members(updated, "meeting_cancelled", user, meeting_data(updated, updated.space))
+        {:ok, updated}
+    end
+  end
+
+  def token(%Meeting{} = meeting, %User{} = user) do
+    cond do
+      not enabled?() ->
+        {:error, :disabled}
+
+      not can_join_meeting?(meeting, user) ->
+        {:error, :forbidden}
+
+      meeting.status not in @active_statuses ->
+        {:error, :not_live}
+
+      true ->
+        LiveKit.create_token(user, meeting, host: can_manage_meeting?(meeting, user))
+    end
+  end
+
+  ## Space meeting settings ---------------------------------------------------
+
+  def update_space_settings(%Space{} = space, %User{} = user, attrs) do
+    if Spaces.admin?(space, user) do
+      attrs = stringify(attrs)
+
+      roles =
+        attrs["starter_roles"]
+        |> List.wrap()
+        |> List.flatten()
+        |> Enum.filter(&(&1 in @starter_roles))
+        |> Enum.uniq()
+
+      roles = if roles == [], do: @default_roles, else: roles
+
+      settings = %{
+        "default_start_mode" =>
+          if(attrs["default_start_mode"] in ~w(auto manual),
+            do: attrs["default_start_mode"],
+            else: "manual"
+          ),
+        "allow_screenshare" => truthy?(attrs["allow_screenshare"]),
+        "allow_video" => truthy?(attrs["allow_video"]),
+        "max_participants" => setting_integer(attrs["max_participants"], 2, 200, 50)
+      }
+
+      space
+      |> Ecto.Changeset.change(meeting_starter_roles: roles, meeting_settings: settings)
+      |> Repo.update()
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  ## Input sharing ------------------------------------------------------------
+
+  def list_shares(%Meeting{id: mid}) do
+    Repo.all(
+      from s in Share,
+        where: s.meeting_id == ^mid,
+        order_by: [asc: s.position, asc: s.inserted_at],
+        preload: [input: [:author, :project], shared_by: []]
+    )
+  end
+
+  def share_input(%Meeting{} = meeting, %User{} = user, input_id) do
+    meeting = get!(meeting.id)
+
+    with true <- can_share_input?(meeting, user) || {:error, :forbidden},
+         %Input{} = input <- find_input(input_id) || {:error, :not_found} do
+      case Repo.get_by(Share, meeting_id: meeting.id, input_id: input.id) do
+        %Share{} = share ->
+          {:ok, share, input}
+
+        nil ->
+          pos =
+            Repo.aggregate(from(s in Share, where: s.meeting_id == ^meeting.id), :count)
+
+          attrs = %{
+            meeting_id: meeting.id,
+            input_id: input.id,
+            shared_by_id: user.id,
+            focused: false,
+            position: pos + 1
+          }
+
+          %Share{}
+          |> Share.changeset(attrs)
+          |> Repo.insert()
+          |> case do
+            {:ok, share} ->
+              share = Repo.preload(share, [input: [:author, :project], shared_by: []])
+              broadcast(meeting, {:input_shared, share, share.input})
+              notify_shared(meeting, user, share.input)
+              {:ok, share, share.input}
+
+            {:error, _cs} ->
+              {:error, :failed}
+          end
+      end
+    end
+  end
+
+  def unshare_input(%Meeting{} = meeting, %User{} = user, share_id) do
+    meeting = get!(meeting.id)
+
+    with %Share{} = share <- find_share(meeting, share_id) || {:error, :not_found},
+         true <- can_focus_share?(meeting, share, user) || {:error, :forbidden} do
+      Repo.delete(share)
+      broadcast(meeting, {:input_unshared, share.id})
+      :ok
+    end
+  end
+
+  def focus_input(%Meeting{} = meeting, %User{} = user, share_id) do
+    meeting = get!(meeting.id)
+
+    with true <- meeting.status == "live" || {:error, :not_live},
+         %Share{} = share <- find_share(meeting, share_id) || {:error, :not_found},
+         true <- can_focus_share?(meeting, share, user) || {:error, :forbidden} do
+      new_value = not share.focused
+
+      {:ok, updated} =
+        Repo.transaction(fn ->
+          if new_value do
+            Repo.update_all(from(s in Share, where: s.meeting_id == ^meeting.id),
+              set: [focused: false]
+            )
+          end
+
+          share
+          |> Ecto.Changeset.change(focused: new_value)
+          |> Repo.update!()
+        end)
+
+      updated = Repo.preload(updated, [input: [:author, :project], shared_by: []])
+      broadcast(meeting, {:input_focused, updated})
+      {:ok, updated}
+    end
+  end
+
+  def search_inputs(term, limit \\ 8)
+  def search_inputs(nil, limit), do: search_inputs("", limit)
+
+  def search_inputs(term, limit) when is_binary(term) do
+    term = String.trim(term)
+
+    if term == "" do
+      ids =
+        Repo.all(
+          from i in Input,
+            where: is_nil(i.hidden_at),
+            order_by: [desc: i.inserted_at, desc: i.id],
+            limit: ^limit,
+            select: i.id
+        )
+
+      Ooll.Inputs.get_many(ids, nil) |> Ooll.Inputs.order_as(ids)
+    else
+      Ooll.Inputs.search(term, limit)
+    end
+  end
+
+  ## Helpers -----------------------------------------------------------------
+
+  defp find_input(id) when is_integer(id), do: Repo.get(Input, id)
+  defp find_input(id) when is_binary(id) do
+    case Integer.parse(id) do
+      {n, _} -> Repo.get(Input, n)
+      :error -> nil
+    end
+  end
+  defp find_input(_), do: nil
+
+  defp find_share(%Meeting{id: mid}, share_id) do
+    case Integer.parse(to_string(share_id)) do
+      {n, _} ->
+        Repo.get(Share, n)
+        |> case do
+          %Share{meeting_id: ^mid} = s -> s
+          _ -> nil
+        end
+
+      :error ->
+        nil
+    end
+  end
+
+  defp space_of(%Meeting{space: %Space{} = space}), do: space
+
+  defp space_of(%Meeting{space_id: sid}) when is_integer(sid) do
+    case Repo.get(Space, sid) do
+      nil -> nil
+      space -> Repo.preload(space, :channels)
+    end
+  end
+
+  defp space_of(_), do: nil
+
+  defp resolve_channel(_space, nil), do: nil
+  defp resolve_channel(_space, ""), do: nil
+
+  defp resolve_channel(%Space{id: sid}, channel_id) do
+    case Integer.parse(to_string(channel_id)) do
+      {n, _} -> Repo.one(from c in Channel, where: c.id == ^n and c.space_id == ^sid)
+      :error -> nil
+    end
+  end
+
+  defp broadcast(%Meeting{id: id, space_id: sid}, event) do
+    Phoenix.PubSub.broadcast(Ooll.PubSub, topic(id), event)
+    Phoenix.PubSub.broadcast(Ooll.PubSub, Spaces.space_topic(sid), event)
+    :ok
+  end
+
+  defp notify_members(%Meeting{space_id: sid}, kind, actor, data) do
+    Repo.all(
+      from m in SpaceMember,
+        where: m.space_id == ^sid and m.status == "active",
+        select: m.user_id
+    )
+    |> Enum.each(fn uid -> Notifications.notify(uid, kind, actor, data) end)
+
+    :ok
+  end
+
+  defp notify_shared(%Meeting{} = meeting, user, input) do
+    data =
+      meeting_data(meeting, meeting.space)
+      |> Map.merge(%{"short_id" => input.short_id, "input_title" => input.title})
+
+    notify_members(meeting, "meeting_input_shared", user, data)
+  end
+
+  defp meeting_data(meeting, space) do
+    %{
+      "meeting_id" => meeting.id,
+      "title" => meeting.title,
+      "space" => space.name,
+      "space_slug" => space.slug
+    }
+  end
+
+  defp parse_datetime(value) when is_binary(value) do
+    value = String.trim(value)
+
+    case NaiveDateTime.from_iso8601(value) do
+      {:ok, naive} ->
+        {:ok, DateTime.from_naive!(naive, "Etc/UTC")}
+
+      _ ->
+        case DateTime.from_iso8601(value) do
+          {:ok, dt, _} -> {:ok, DateTime.truncate(dt, :second)}
+          _ -> {:error, :invalid_datetime}
+        end
+    end
+  end
+
+  defp parse_datetime(%DateTime{} = dt), do: {:ok, DateTime.truncate(dt, :second)}
+  defp parse_datetime(_), do: {:error, :invalid_datetime}
+
+  defp validate_future(at) do
+    if DateTime.compare(at, DateTime.utc_now()) == :gt, do: :ok, else: {:error, :in_past}
+  end
+
+  defp title_for(title, space) do
+    title = title |> to_string() |> String.trim() |> String.slice(0, 120)
+    if title == "", do: String.slice("#{space.name} meeting", 0, 120), else: title
+  end
+
+  defp description(nil), do: nil
+
+  defp description(text) do
+    text = text |> to_string() |> String.trim() |> String.slice(0, 2000)
+    if text == "", do: nil, else: text
+  end
+
+  defp truthy?(v), do: v in [true, "true", "1", "on", 1]
+
+  defp setting_integer(value, min, max, default) do
+    n =
+      case value do
+        v when is_integer(v) -> v
+        v when is_binary(v) -> case Integer.parse(v) do
+          {i, _} -> i
+          :error -> default
+        end
+        _ -> default
+      end
+
+    n |> max(min) |> min(max)
+  end
+
+  defp stringify(nil), do: %{}
+
+  defp stringify(attrs) when is_map(attrs) do
+    Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
+  end
+
+  defp stringify(_), do: %{}
+end
