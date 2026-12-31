@@ -1981,3 +1981,4 @@ html.nav-collapsed .shell-dm { grid-template-columns: 64px 316px minmax(0, 1fr) 
 @media (max-width:560px){
   .val-feat-grid{grid-template-columns:1fr}
 }
+}
