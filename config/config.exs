@@ -95,7 +95,14 @@ config :ooll, :developer_valuation_enabled, true
 
 # Space meetings (audio + screen share through LiveKit). LIVEKIT_* comes from runtime.exs.
 config :ooll, :meetings_enabled, true
-config :ooll, :livekit, url: nil, api_key: nil, api_secret: nil, room_prefix: "ooll"
+config :ooll, :livekit,
+  url: nil,
+  api_key: nil,
+  api_secret: nil,
+  room_prefix: "ooll",
+  turn_url: nil,
+  turn_username: nil,
+  turn_credential: nil
 
 # Configure esbuild (the version is required)
 config :esbuild,

@@ -65,7 +65,7 @@ defmodule OollWeb.Router do
       live "/teams/new", TeamLive.Index, :new
       live "/teams/:slug", TeamLive.Show, :show
       live "/spaces/new", SpaceLive.Index, :new
-      live "/m/:id", MeetingLive, :show
+      live "/m/:code", MeetingLive, :show
     end
 
     live_session :admin,
@@ -77,6 +77,7 @@ defmodule OollWeb.Router do
       live "/admin", AdminLive, :dashboard
       live "/admin/developer-discovery", DiscoveryLive, :index
       live "/admin/valuation", AdminValuationLive, :index
+      live "/admin/meetings", AdminMeetingsLive, :index
       live "/admin/:tab", AdminLive, :tab
     end
 
@@ -123,6 +124,7 @@ defmodule OollWeb.Router do
       live "/search", SearchLive, :index
       live "/spaces", SpaceLive.Index, :index
       live "/s/:slug", SpaceLive.Show, :show
+      live "/s/:slug/meetings", SpaceLive.Meetings, :index
       live "/s/:slug/:channel", SpaceLive.Show, :show
       live "/p/:slug", ProjectLive.Show, :show
       live "/u/:username", ProfileLive, :show

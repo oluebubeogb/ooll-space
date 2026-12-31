@@ -19,6 +19,8 @@ defmodule Ooll.Meetings.Meeting do
     belongs_to :creator, Ooll.Accounts.User, foreign_key: :created_by_id
     belongs_to :started_by, Ooll.Accounts.User
     field :livekit_room_name, :string
+    field :code, :string
+    field :locked, :boolean, default: false
     field :max_participants, :integer, default: 50
     field :settings, :map, default: %{}
     timestamps(type: :utc_datetime)
@@ -39,16 +41,19 @@ defmodule Ooll.Meetings.Meeting do
       :created_by_id,
       :started_by_id,
       :livekit_room_name,
+      :code,
+      :locked,
       :max_participants,
       :settings
     ])
-    |> validate_required([:space_id, :title, :status, :start_mode, :livekit_room_name, :created_by_id])
+    |> validate_required([:space_id, :title, :status, :start_mode, :livekit_room_name, :code, :created_by_id])
     |> validate_length(:title, min: 1, max: 120)
     |> validate_length(:description, max: 2000)
     |> validate_inclusion(:status, @statuses)
     |> validate_inclusion(:start_mode, @modes)
     |> validate_number(:max_participants, greater_than_or_equal_to: 2, less_than_or_equal_to: 500)
     |> unique_constraint(:livekit_room_name)
+    |> unique_constraint(:code)
     |> foreign_key_constraint(:channel_id)
     |> foreign_key_constraint(:space_id)
   end

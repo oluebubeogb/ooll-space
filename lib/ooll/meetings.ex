@@ -7,12 +7,15 @@ defmodule Ooll.Meetings do
   alias Ooll.{Repo, Spaces, Notifications, LiveKit, ShortId}
   alias Ooll.Accounts.User
   alias Ooll.Spaces.{Space, SpaceMember, Channel}
-  alias Ooll.Meetings.{Meeting, Share}
+  alias Ooll.Meetings.{Meeting, Share, Event}
   alias Ooll.Inputs.Input
+  alias OollWeb.Presence
 
   @starter_roles ~w(admin partner moderator member)
   @default_roles ~w(admin partner moderator)
   @active_statuses ~w(live waiting)
+  @code_alphabet ~c"abcdefghijklmnopqrstuvwxyz0123456789"
+  @code_length 9
 
   @default_settings %{
     "default_start_mode" => "manual",
@@ -21,7 +24,22 @@ defmodule Ooll.Meetings do
     "max_participants" => 50
   }
 
-  def enabled?, do: Application.get_env(:ooll, :meetings_enabled, true) != false
+  @doc "Meetings are on when the server env allows them and the platform admin switch is on."
+  def enabled? do
+    Application.get_env(:ooll, :meetings_enabled, true) != false and
+      Ooll.GitHub.Settings.get("meetings_enabled") != false
+  end
+
+  def set_enabled(enabled?) when is_boolean(enabled?) do
+    Ooll.GitHub.Settings.put("meetings_enabled", enabled?)
+  end
+
+  @doc "Platform admin switch for camera video. Space admins cannot change it."
+  def video_enabled?, do: Ooll.GitHub.Settings.get("meetings_video_enabled") == true
+
+  def set_video_enabled(enabled?) when is_boolean(enabled?) do
+    Ooll.GitHub.Settings.put("meetings_video_enabled", enabled?)
+  end
 
   def topic(meeting_id), do: "meeting:#{meeting_id}"
   def presence_topic(meeting_id), do: "presence:meeting:#{meeting_id}"
@@ -30,8 +48,10 @@ defmodule Ooll.Meetings do
 
   def starter_roles(%Space{} = space), do: space.meeting_starter_roles || @default_roles
 
-  def settings(%Space{} = space),
-    do: Map.merge(@default_settings, space.meeting_settings || %{})
+  def settings(%Space{} = space) do
+    Map.merge(@default_settings, space.meeting_settings || %{})
+    |> Map.put("allow_video", video_enabled?())
+  end
 
   def can_start_meeting?(%Space{} = space, %User{} = user) do
     case Spaces.membership(space, user) do
@@ -99,6 +119,38 @@ defmodule Ooll.Meetings do
     |> Repo.preload([:creator, :started_by, :channel, :space])
   end
 
+  @doc "Looks up a meeting by its short URL code. Falls back to the numeric id."
+  def get_by_code(code) when is_binary(code) do
+    code = code |> String.trim() |> String.downcase()
+
+    case Repo.get_by(Meeting, code: code) do
+      nil ->
+        case Integer.parse(code) do
+          {n, ""} -> get(n)
+          _ -> nil
+        end
+
+      meeting ->
+        Repo.preload(meeting, [:creator, :started_by, :channel, :space])
+    end
+  end
+
+  def get_by_code(_), do: nil
+
+  @doc "Short URL-safe meeting code, e.g. `7yt68nn13`. Unique in the database."
+  def generate_code do
+    id =
+      for <<b <- :crypto.strong_rand_bytes(@code_length)>>, into: "" do
+        <<Enum.at(@code_alphabet, rem(b, 36))>>
+      end
+
+    cond do
+      not (String.match?(id, ~r/[0-9]/) and String.match?(id, ~r/[a-z]/)) -> generate_code()
+      Repo.exists?(from m in Meeting, where: m.code == ^id) -> generate_code()
+      true -> id
+    end
+  end
+
   def active_for_space(%Space{id: sid}) do
     Repo.all(
       from m in Meeting,
@@ -158,16 +210,19 @@ defmodule Ooll.Meetings do
           started_by_id: user.id,
           created_by_id: user.id,
           livekit_room_name: LiveKit.room_name(space.id, ShortId.generate()),
+          code: generate_code(),
+          locked: false,
           max_participants: setting_integer(settings["max_participants"], 2, 500, 50),
           settings: %{
             "allow_screenshare" => settings["allow_screenshare"] != false,
-            "allow_video" => settings["allow_video"] == true
+            "allow_video" => video_enabled?()
           }
         })
         |> Repo.insert()
         |> case do
           {:ok, meeting} ->
             meeting = get!(meeting.id)
+            log_event(meeting, user, "started")
             broadcast(meeting, {:meeting_started, meeting})
             notify_members(meeting, "meeting_started", user, meeting_data(meeting, space))
             {:ok, meeting}
@@ -189,7 +244,9 @@ defmodule Ooll.Meetings do
          :ok <- validate_future(scheduled_at),
          {:ok, meeting} <- insert_scheduled(space, user, attrs, scheduled_at) do
       enqueue_start(meeting)
+      enqueue_reminder(meeting)
       meeting = get!(meeting.id)
+      log_event(meeting, user, "scheduled", %{"scheduled_at" => DateTime.to_iso8601(meeting.scheduled_at)})
       broadcast(meeting, {:meeting_created, meeting})
       {:ok, meeting}
     end
@@ -217,10 +274,12 @@ defmodule Ooll.Meetings do
       scheduled_at: scheduled_at,
       created_by_id: user.id,
       livekit_room_name: LiveKit.room_name(space.id, ShortId.generate()),
+      code: generate_code(),
+      locked: false,
       max_participants: setting_integer(settings["max_participants"], 2, 500, 50),
       settings: %{
         "allow_screenshare" => settings["allow_screenshare"] != false,
-        "allow_video" => settings["allow_video"] == true
+        "allow_video" => video_enabled?()
       }
     })
     |> Repo.insert()
@@ -231,6 +290,15 @@ defmodule Ooll.Meetings do
 
     %{meeting_id: id}
     |> Ooll.Workers.MeetingStarter.new(schedule_in: delay)
+    |> Oban.insert()
+  end
+
+  defp enqueue_reminder(%Meeting{scheduled_at: at, id: id}) do
+    remind_at = DateTime.add(at, -15 * 60, :second)
+    delay = max(DateTime.diff(remind_at, DateTime.utc_now(:second), :second), 0)
+
+    %{meeting_id: id}
+    |> Ooll.Workers.MeetingReminder.new(schedule_in: delay)
     |> Oban.insert()
   end
 
@@ -264,6 +332,7 @@ defmodule Ooll.Meetings do
           |> Repo.update()
 
         updated = get!(updated.id)
+        log_event(updated, user, "started")
         broadcast(updated, {:meeting_started, updated})
         notify_members(updated, "meeting_started", user, meeting_data(updated, space))
         {:ok, updated}
@@ -288,6 +357,7 @@ defmodule Ooll.Meetings do
           |> Repo.update()
 
         updated = get!(updated.id)
+        log_event(updated, updated.creator, "auto_started")
         broadcast(updated, {:meeting_started, updated})
         notify_members(updated, "meeting_started", updated.creator, meeting_data(updated, updated.space))
         :ok
@@ -296,6 +366,7 @@ defmodule Ooll.Meetings do
           meeting |> Ecto.Changeset.change(status: "waiting") |> Repo.update()
 
         updated = get!(updated.id)
+        log_event(updated, updated.creator, "waiting")
         broadcast(updated, {:meeting_waiting, updated})
         notify_members(updated, "meeting_waiting", updated.creator, meeting_data(updated, updated.space))
         :ok
@@ -317,6 +388,7 @@ defmodule Ooll.Meetings do
         |> Repo.update()
 
       updated = get!(updated.id)
+      log_event(updated, user, "ended")
       broadcast(updated, {:meeting_ended, updated})
       {:ok, updated}
     else
@@ -339,6 +411,7 @@ defmodule Ooll.Meetings do
           meeting |> Ecto.Changeset.change(status: "cancelled") |> Repo.update()
 
         updated = get!(updated.id)
+        log_event(updated, user, "cancelled")
         broadcast(updated, {:meeting_cancelled, updated})
         notify_members(updated, "meeting_cancelled", user, meeting_data(updated, updated.space))
         {:ok, updated}
@@ -346,6 +419,8 @@ defmodule Ooll.Meetings do
   end
 
   def token(%Meeting{} = meeting, %User{} = user) do
+    host = can_manage_meeting?(meeting, user)
+
     cond do
       not enabled?() ->
         {:error, :disabled}
@@ -356,9 +431,96 @@ defmodule Ooll.Meetings do
       meeting.status not in @active_statuses ->
         {:error, :not_live}
 
+      meeting.locked and not host ->
+        {:error, :locked}
+
+      not host and participant_count(meeting) > meeting.max_participants ->
+        {:error, :full}
+
       true ->
-        LiveKit.create_token(user, meeting, host: can_manage_meeting?(meeting, user))
+        LiveKit.create_token(user, meeting, host: host)
     end
+  end
+
+  @doc "Number of people currently in the room, from Presence."
+  def participant_count(%Meeting{id: id}), do: length(Presence.list(presence_topic(id)))
+
+  ## Host controls ----------------------------------------------------------
+
+  def set_locked(%Meeting{} = meeting, %User{} = user, locked?) when is_boolean(locked?) do
+    meeting = get!(meeting.id)
+
+    if can_manage_meeting?(meeting, user) and meeting.status in ~w(scheduled waiting live) do
+      {:ok, updated} = meeting |> Ecto.Changeset.change(locked: locked?) |> Repo.update()
+      updated = get!(updated.id)
+      log_event(updated, user, if(locked?, do: "locked", else: "unlocked"))
+      broadcast(updated, {:meeting_locked, updated})
+      {:ok, updated}
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  def mute_all(%Meeting{} = meeting, %User{} = user) do
+    meeting = get!(meeting.id)
+
+    cond do
+      meeting.status != "live" ->
+        {:error, :not_live}
+
+      not can_manage_meeting?(meeting, user) ->
+        {:error, :forbidden}
+
+      true ->
+        log_event(meeting, user, "mute_all")
+        broadcast(meeting, {:meeting_mute_all, meeting})
+        :ok
+    end
+  end
+
+  def send_reminder(%Meeting{} = meeting) do
+    meeting = get!(meeting.id)
+
+    if meeting.status in ~w(scheduled waiting) do
+      notify_members(meeting, "meeting_reminder", nil, meeting_data(meeting, meeting.space))
+    end
+
+    :ok
+  end
+
+  @doc "Live meetings in Spaces where this user is an active member."
+  def live_for_user(%User{id: uid}) do
+    if enabled?() do
+      Repo.all(
+        from m in Meeting,
+          join: sm in SpaceMember,
+          on: sm.space_id == m.space_id and sm.user_id == ^uid and sm.status == "active",
+          where: m.status == "live",
+          order_by: [desc: m.started_at, desc: m.id],
+          preload: [:space, :channel]
+      )
+    else
+      []
+    end
+  end
+
+  def live_for_user(_), do: []
+
+  @doc "Space ids that have at least one live meeting."
+  def live_space_ids do
+    Repo.all(from m in Meeting, where: m.status == "live", select: m.space_id)
+    |> MapSet.new()
+  end
+
+  @doc "Audit trail for a meeting, newest first."
+  def list_events(%Meeting{id: mid}, limit \\ 50) do
+    Repo.all(
+      from e in Event,
+        where: e.meeting_id == ^mid,
+        order_by: [desc: e.inserted_at, desc: e.id],
+        limit: ^limit,
+        preload: [:user]
+    )
   end
 
   ## Space meeting settings ---------------------------------------------------
@@ -383,7 +545,7 @@ defmodule Ooll.Meetings do
             else: "manual"
           ),
         "allow_screenshare" => truthy?(attrs["allow_screenshare"]),
-        "allow_video" => truthy?(attrs["allow_video"]),
+        "allow_video" => video_enabled?(),
         "max_participants" => setting_integer(attrs["max_participants"], 2, 200, 50)
       }
 
@@ -433,6 +595,7 @@ defmodule Ooll.Meetings do
           |> case do
             {:ok, share} ->
               share = Repo.preload(share, [input: [:author, :project], shared_by: []])
+              log_event(meeting, user, "input_shared", %{"input_id" => input.id})
               broadcast(meeting, {:input_shared, share, share.input})
               notify_shared(meeting, user, share.input)
               {:ok, share, share.input}
@@ -450,6 +613,7 @@ defmodule Ooll.Meetings do
     with %Share{} = share <- find_share(meeting, share_id) || {:error, :not_found},
          true <- can_focus_share?(meeting, share, user) || {:error, :forbidden} do
       Repo.delete(share)
+      log_event(meeting, user, "input_unshared", %{"input_id" => share.input_id})
       broadcast(meeting, {:input_unshared, share.id})
       :ok
     end
@@ -477,6 +641,7 @@ defmodule Ooll.Meetings do
         end)
 
       updated = Repo.preload(updated, [input: [:author, :project], shared_by: []])
+      log_event(meeting, user, "input_focused", %{"input_id" => updated.input_id, "focused" => updated.focused})
       broadcast(meeting, {:input_focused, updated})
       {:ok, updated}
     end
@@ -578,10 +743,23 @@ defmodule Ooll.Meetings do
   defp meeting_data(meeting, space) do
     %{
       "meeting_id" => meeting.id,
+      "meeting_code" => meeting.code,
       "title" => meeting.title,
       "space" => space.name,
       "space_slug" => space.slug
     }
+  end
+
+  defp log_event(%Meeting{} = meeting, user, kind, data \\ %{}) do
+    Repo.insert(%Event{
+      meeting_id: meeting.id,
+      space_id: meeting.space_id,
+      user_id: user && user.id,
+      kind: kind,
+      data: data
+    })
+
+    :ok
   end
 
   defp parse_datetime(value) when is_binary(value) do

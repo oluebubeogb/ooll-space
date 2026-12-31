@@ -45,10 +45,21 @@ mix credo
 | GitHub stats + link previews | `lib/ooll/link_meta.ex`, `lib/ooll/workers/workers.ex` |
 | Spaces, channels, Presence; DMs | `lib/ooll/spaces.ex`, `lib/ooll/messages.ex` |
 | Teams ("what my team shipped") | `lib/ooll/orgs.ex` |
+| Space meetings: audio, screen share, scheduling, Input sharing | `lib/ooll/meetings.ex`, `lib/ooll/live_kit.ex`, `lib/ooll_web/live/meeting_live.ex`, `/m/:code` |
 | Notifications + rate-limited emails | `lib/ooll/notifications.ex`, `lib/ooll/emails.ex` |
 | Moderation, verification, admin | `lib/ooll/moderation.ex`, `lib/ooll_web/live/admin_live.ex` |
 | GitHub developer discovery, import, claiming | `lib/ooll/github/`, `lib/ooll_web/live/profile_live.ex`, `/admin/developer-discovery` |
 | Design system | `assets/css/ooll.css`, `assets/css/app.css`, `lib/ooll_web/components/` |
+
+## Space meetings
+
+Members can start instant audio meetings and schedule meetings inside a Space. Meetings run on a
+LiveKit server (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`). Each meeting has a short
+URL code, for example `/m/7yt68nn13`. The platform admin turns video on or off at **Admin → Meetings**.
+Space admins set starter roles, start mode, screen share and the participant cap, but do not see a
+video checkbox. Members can raise a hand, hosts can lock the room, mute everyone and end the call.
+Scheduled meetings send a reminder 15 minutes before they start. Inputs can be pinned from the
+meeting room, from Space chat, or from an Input page, then focused for everyone.
 
 ## Deploy
 

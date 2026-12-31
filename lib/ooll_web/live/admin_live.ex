@@ -348,6 +348,9 @@ defmodule OollWeb.AdminLive do
           <.link navigate={~p"/admin/valuation"} class="tab">
             <.ico name="chart" class="icon-14" /> Valuation
           </.link>
+          <.link navigate={~p"/admin/meetings"} class="tab">
+            <.ico name="video" class="icon-14" /> Meetings
+          </.link>
         </div>
         <form
           :if={@tab != "reports"}

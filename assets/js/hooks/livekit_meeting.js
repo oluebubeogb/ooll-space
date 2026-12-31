@@ -29,8 +29,34 @@ export const LiveKitMeeting = {
     }
 
     const {Room, RoomEvent, Track} = mod
-    const room = new Room({adaptiveStream: true, dynacast: true})
+    const turnUrl = this.el.dataset.turnUrl
+    const roomOpts = {adaptiveStream: true, dynacast: true}
+
+    if (turnUrl) {
+      roomOpts.rtcConfig = {
+        iceServers: [{
+          urls: turnUrl,
+          username: this.el.dataset.turnUsername || undefined,
+          credential: this.el.dataset.turnCredential || undefined
+        }]
+      }
+    }
+
+    const room = new Room(roomOpts)
     this.room = room
+
+    this.handleEvent("meeting:mute_all", async () => {
+      try {
+        if (room.localParticipant.isMicrophoneEnabled) {
+          await room.localParticipant.setMicrophoneEnabled(false)
+          const btn = this.el.querySelector("[data-lk-mic]")
+          const span = btn && btn.querySelector("span")
+          if (span) span.textContent = "Unmute"
+          this.pushState()
+          this.status("A host asked everyone to mute.")
+        }
+      } catch (_e) {}
+    })
 
     const label = (wrap, text) => {
       const el = document.createElement("span")

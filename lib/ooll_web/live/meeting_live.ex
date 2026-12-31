@@ -1,5 +1,5 @@
 defmodule OollWeb.MeetingLive do
-  @moduledoc "Meeting room: audio via LiveKit, native screen share, Presence and Input sharing."
+  @moduledoc "Meeting room: audio via LiveKit, native screen share, Presence, host controls and Input sharing."
   use OollWeb, :live_view
 
   alias Ooll.{Meetings, LiveKit}
@@ -7,9 +7,9 @@ defmodule OollWeb.MeetingLive do
   alias Ooll.Meetings.Meeting
 
   @impl true
-  def mount(%{"id" => id}, _session, socket) do
+  def mount(%{"code" => code}, _session, socket) do
     user = LiveHooks.current_user(socket)
-    meeting = Meetings.get(parse_id(id))
+    meeting = Meetings.get_by_code(code)
 
     if meeting do
       member = Meetings.can_join_meeting?(meeting, user)
@@ -22,7 +22,8 @@ defmodule OollWeb.MeetingLive do
           Presence.track(self(), Meetings.presence_topic(meeting.id), to_string(user.id), %{
             name: user.name || user.username,
             muted: false,
-            screensharing: false
+            screensharing: false,
+            hand: false
           })
         end
       end
@@ -38,7 +39,11 @@ defmodule OollWeb.MeetingLive do
          can_start: member && Meetings.can_start_meeting?(meeting.space, user),
          livekit_configured: LiveKit.configured?(),
          livekit_url: LiveKit.url(),
+         turn_url: LiveKit.turn_url(),
+         turn_username: LiveKit.turn_username(),
+         turn_credential: LiveKit.turn_credential(),
          token: nil,
+         token_error: nil,
          shares: [],
          focused: nil,
          inputs: [],
@@ -73,17 +78,25 @@ defmodule OollWeb.MeetingLive do
   defp load_token(socket, user) do
     meeting = socket.assigns.meeting
 
-    token =
-      if socket.assigns.member && meeting.status == "live" && LiveKit.configured?() do
-        case Meetings.token(meeting, user) do
-          {:ok, token} -> token
-          _ -> nil
-        end
-      else
-        nil
+    {token, token_error} =
+      cond do
+        not socket.assigns.member ->
+          {nil, nil}
+
+        meeting.status != "live" ->
+          {nil, nil}
+
+        not LiveKit.configured?() ->
+          {nil, nil}
+
+        true ->
+          case Meetings.token(meeting, user) do
+            {:ok, token} -> {token, nil}
+            {:error, reason} -> {nil, reason}
+          end
       end
 
-    assign(socket, token: token)
+    assign(socket, token: token, token_error: token_error)
   end
 
   defp load_shares(socket) do
@@ -105,12 +118,42 @@ defmodule OollWeb.MeetingLive do
         %{
           name: Map.get(meta, :name) || "Member",
           muted: Map.get(meta, :muted) == true,
-          screensharing: Map.get(meta, :screensharing) == true
+          screensharing: Map.get(meta, :screensharing) == true,
+          hand: Map.get(meta, :hand) == true
         }
       end)
       |> Enum.sort_by(& &1.name)
 
     assign(socket, participants: list)
+  end
+
+  defp presence_meta(socket, user) do
+    Presence.list(Meetings.presence_topic(socket.assigns.meeting.id))
+    |> Map.get(to_string(user.id), %{metas: []})
+    |> Map.get(:metas, [])
+    |> List.first()
+    |> case do
+      nil -> %{}
+      meta -> meta
+    end
+  end
+
+  defp update_presence(socket, user, changes) do
+    meta = presence_meta(socket, user)
+
+    base = %{
+      name: Map.get(meta, :name) || user.name || user.username,
+      muted: Map.get(meta, :muted) == true,
+      screensharing: Map.get(meta, :screensharing) == true,
+      hand: Map.get(meta, :hand) == true
+    }
+
+    Presence.update(
+      self(),
+      Meetings.presence_topic(socket.assigns.meeting.id),
+      to_string(user.id),
+      Map.merge(base, changes)
+    )
   end
 
   defp reload(socket, user) do
@@ -137,19 +180,51 @@ defmodule OollWeb.MeetingLive do
     user = LiveHooks.current_user(socket)
 
     if user && socket.assigns.member do
-      Presence.update(
-        self(),
-        Meetings.presence_topic(socket.assigns.meeting.id),
-        to_string(user.id),
-        %{
-          name: user.name || user.username,
-          muted: params["muted"] == true,
-          screensharing: params["screensharing"] == true
-        }
-      )
+      update_presence(socket, user, %{
+        muted: params["muted"] == true,
+        screensharing: params["screensharing"] == true
+      })
     end
 
     {:noreply, socket}
+  end
+
+  def handle_event("raise-hand", _, socket) do
+    user = LiveHooks.current_user(socket)
+
+    if user && socket.assigns.member && socket.assigns.meeting.status == "live" do
+      meta = presence_meta(socket, user)
+      update_presence(socket, user, %{hand: not (Map.get(meta, :hand) == true)})
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("toggle-lock", _, socket) do
+    user = LiveHooks.current_user(socket)
+    locked? = !socket.assigns.meeting.locked
+
+    case user && Meetings.set_locked(socket.assigns.meeting, user, locked?) do
+      {:ok, _meeting} ->
+        message = if locked?, do: "Meeting locked", else: "Meeting unlocked"
+        {:noreply, socket |> reload(user) |> put_flash(:info, message)}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, error_text(reason))}
+
+      nil ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("mute-all", _, socket) do
+    user = LiveHooks.current_user(socket)
+
+    case user && Meetings.mute_all(socket.assigns.meeting, user) do
+      :ok -> {:noreply, put_flash(socket, :info, "Asked everyone to mute")}
+      {:error, reason} -> {:noreply, put_flash(socket, :error, error_text(reason))}
+      nil -> {:noreply, socket}
+    end
   end
 
   def handle_event("start-meeting", _, socket) do
@@ -240,8 +315,18 @@ defmodule OollWeb.MeetingLive do
   end
 
   @impl true
+  def handle_info({:meeting_mute_all, _meeting}, socket) do
+    {:noreply, push_event(socket, "meeting:mute_all", %{})}
+  end
+
   def handle_info({event, %Meeting{id: id}}, socket)
-      when event in [:meeting_started, :meeting_waiting, :meeting_ended, :meeting_cancelled] do
+      when event in [
+             :meeting_started,
+             :meeting_waiting,
+             :meeting_ended,
+             :meeting_cancelled,
+             :meeting_locked
+           ] do
     if id == socket.assigns.meeting.id do
       {:noreply, reload(socket, LiveHooks.current_user(socket))}
     else
@@ -263,6 +348,8 @@ defmodule OollWeb.MeetingLive do
   defp error_text(:not_startable), do: "This meeting can no longer be started."
   defp error_text(:not_cancellable), do: "This meeting can no longer be cancelled."
   defp error_text(:not_live), do: "This meeting is not live."
+  defp error_text(:locked), do: "This meeting is locked. Only a host can join."
+  defp error_text(:full), do: "This meeting is full."
   defp error_text(:not_found), do: "That item was not found."
   defp error_text(:invalid_datetime), do: "Enter a valid date and time."
   defp error_text(:in_past), do: "Pick a time in the future."
@@ -301,6 +388,7 @@ defmodule OollWeb.MeetingLive do
             </h1>
             <div class="t-xs muted" style="margin-top:2px">
               <span class={"tag #{status_class(@meeting.status)}"}>{status_label(@meeting.status)}</span>
+              <span :if={@meeting.locked} class="tag tag-trend">locked</span>
               <span :if={@meeting.channel}> · {@meeting.channel.name}</span>
               <span :if={@meeting.description}> · {@meeting.description}</span>
             </div>
@@ -312,6 +400,18 @@ defmodule OollWeb.MeetingLive do
               class="btn btn-primary"
               phx-click="start-meeting"
             ><.ico name="mic" class="icon-14" /> Start now</button>
+            <button
+              :if={@can_manage && @meeting.status in ~w(scheduled waiting live)}
+              type="button"
+              class="btn btn-ghost"
+              phx-click="toggle-lock"
+            ><.ico name="lock" class="icon-14" /> {if @meeting.locked, do: "Unlock", else: "Lock"}</button>
+            <button
+              :if={@can_manage && @meeting.status == "live"}
+              type="button"
+              class="btn btn-ghost"
+              phx-click="mute-all"
+            ><.ico name="mic-off" class="icon-14" /> Mute all</button>
             <button
               :if={@can_manage && @meeting.status == "live"}
               type="button"
@@ -399,6 +499,9 @@ defmodule OollWeb.MeetingLive do
                   data-url={@livekit_url}
                   data-allow-screenshare={to_string((@meeting.settings["allow_screenshare"]) != false)}
                   data-allow-video={to_string((@meeting.settings["allow_video"]) == true)}
+                  data-turn-url={@turn_url}
+                  data-turn-username={@turn_username}
+                  data-turn-credential={@turn_credential}
                 >
                   <div id="lk-tiles" class="lk-grid"></div>
                   <div id="lk-status" class="t-xs muted mt8">Connecting…</div>
@@ -425,13 +528,19 @@ defmodule OollWeb.MeetingLive do
                     <button type="button" class="btn btn-ghost" data-lk-leave>
                       <.ico name="phone-off" class="icon-14" /> <span>Leave audio</span>
                     </button>
+                    <button type="button" class="btn btn-ghost" phx-click="raise-hand">
+                      Raise / lower hand
+                    </button>
                   </div>
                 </div>
                 <p :if={!@livekit_configured} class="hint">
                   Live media is not set up. Add LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET on the server.
                 </p>
-                <p :if={@livekit_configured && !@token} class="hint">
-                  Could not get a media token for this meeting.
+                <p :if={@livekit_configured && !@token && @token_error} class="hint">
+                  {error_text(@token_error)}
+                </p>
+                <p :if={@meeting.locked && !@can_manage} class="hint">
+                  This meeting is locked. Only a host can join.
                 </p>
 
                 <div class="rail-head" style="padding:14px 0 8px">
@@ -442,6 +551,7 @@ defmodule OollWeb.MeetingLive do
                   <span class="nm">{p.name}</span>
                   <span :if={p.muted} class="t-xs muted">muted</span>
                   <span :if={p.screensharing} class="tag tag-live">sharing screen</span>
+                  <span :if={p.hand} class="tag tag-open">hand up</span>
                 </div>
                 <p :if={@participants == []} class="t-xs muted">No one is in the room yet.</p>
               </section>

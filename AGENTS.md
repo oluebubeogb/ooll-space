@@ -1,5 +1,13 @@
 This is a web application written using the Phoenix web framework.
 
+## Space meetings
+
+Meetings live in `lib/ooll/meetings.ex` and `lib/ooll_web/live/meeting_live.ex`. URLs use a short
+code (`/m/7yt68nn13`), not the database id. Video (camera) is a platform-admin switch only
+(`Meetings.video_enabled?/0`, stored in settings); Space admins have no video checkbox. LiveKit
+media needs `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`; optional TURN uses
+`TURN_URL`, `TURN_USERNAME` and `TURN_CREDENTIAL`.
+
 ## Project guidelines
 
 - Use `mix precommit` alias when you are done with all changes and fix any pending issues

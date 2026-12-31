@@ -51,6 +51,36 @@ SECRET_KEY_BASE=$(openssl rand -base64 48) POSTGRES_PASSWORD=dev \
 open http://localhost:4000
 ```
 
+## Space meetings, LiveKit and TURN (ooll-coturn)
+
+Meetings use a LiveKit server for audio, screen share and optional camera. The app signs room tokens
+itself and never proxies media. Set `LIVEKIT_URL` (for example `wss://livekit.ooll.space`),
+`LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` to match the LiveKit server config.
+
+Platform admin controls live at **Admin → Meetings**: turn video (camera) on or off for every Space,
+and run the LiveKit health check. Space admins do not see a video switch. Keep `MEETINGS_ENABLED=false`
+to hide meeting buttons everywhere.
+
+For strict networks, run coturn as `ooll-coturn` and expose the TURN port:
+
+```yaml
+  ooll-coturn:
+    image: coturn/coturn:latest
+    restart: unless-stopped
+    command: >
+      -n --realm=ooll.space --fingerprint --lt-cred-mev --no-cli
+      --listening-port=3478 --min-port=49160 --max-port=49200
+      --user=ooll:CHANGE_ME --external-ip=YOUR_VPS_IP
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49160-49200:49160-49200/udp"
+```
+
+Then set `TURN_URL=turn:turn.ooll.space:3478`, `TURN_USERNAME` and `TURN_CREDENTIAL` on the app.
+Open the TURN and relay ports in the VPS firewall. Admin → Meetings shows whether TURN is set.
+Reminders email members 15 minutes before a scheduled meeting.
+
 ## Behind Traefik (what's already handled)
 
 - `force_ssl` with `rewrite_on: [:x_forwarded_proto]` → HTTPS redirects/HSTS work behind the proxy;
@@ -101,4 +131,5 @@ Set `RUN_MIGRATIONS=false` to skip the automatic migration on start (e.g. when r
 | `MEETINGS_ENABLED` | no | `true` | set `false` to hide Space meeting buttons |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | for meetings | — | LiveKit media server; without these the meeting page shows a setup notice |
 | `LIVEKIT_ROOM_PREFIX` | no | `ooll` | prefix for server-generated room names |
+| `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | no | — | optional TURN relay (e.g. coturn) for strict networks; set `TURN_URL=turn:turn.ooll.space:3478` |
 | `RUN_MIGRATIONS` | no | `true` | migrate on start |

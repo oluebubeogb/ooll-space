@@ -102,7 +102,10 @@ config :ooll, :livekit,
   url: env.("LIVEKIT_URL", nil),
   api_key: env.("LIVEKIT_API_KEY", nil),
   api_secret: env.("LIVEKIT_API_SECRET", nil),
-  room_prefix: env.("LIVEKIT_ROOM_PREFIX", "ooll")
+  room_prefix: env.("LIVEKIT_ROOM_PREFIX", "ooll"),
+  turn_url: env.("TURN_URL", nil),
+  turn_username: env.("TURN_USERNAME", nil),
+  turn_credential: env.("TURN_CREDENTIAL", nil)
 
 # Phone OTP through Termii (disabled by default; seam only)
 config :ooll, :termii,

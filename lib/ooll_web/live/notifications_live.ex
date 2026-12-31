@@ -63,7 +63,7 @@ defmodule OollWeb.NotificationsLive do
   defp kind_icon(k) when k in ~w(github_profile_linked github_profile_conflict), do: "gh"
 
   defp kind_icon(k)
-       when k in ~w(meeting_started meeting_waiting meeting_cancelled meeting_input_shared),
+       when k in ~w(meeting_started meeting_waiting meeting_cancelled meeting_reminder meeting_input_shared),
        do: "video"
   defp kind_icon(_), do: "bell"
 

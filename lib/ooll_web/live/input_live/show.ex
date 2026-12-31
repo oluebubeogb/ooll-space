@@ -2,7 +2,7 @@ defmodule OollWeb.InputLive.Show do
   @moduledoc "The full page for one input at ooll.space/<short_id>, with its endless thread."
   use OollWeb, :live_view
 
-  alias Ooll.{Inputs, Threads, Feeds, Projects, RateLimit}
+  alias Ooll.{Inputs, Threads, Feeds, Projects, RateLimit, Meetings}
   alias OollWeb.{LiveHooks, CommentTree}
 
   @impl true
@@ -41,6 +41,7 @@ defmodule OollWeb.InputLive.Show do
          day: Inputs.day_number(input, input.project),
          can_edit: user && Inputs.can_edit?(input, user),
          pending: Projects.pending_request(project, user),
+         live_meetings: if(user, do: Meetings.live_for_user(user), else: []),
          sort: "top",
          offset: 0,
          more: true,
@@ -147,6 +148,23 @@ defmodule OollWeb.InputLive.Show do
 
   def handle_event("toggle-delete", _, socket),
     do: {:noreply, update(socket, :confirm_delete, &(!&1))}
+
+  def handle_event("share-to-meeting", %{"code" => code}, socket) do
+    user = LiveHooks.current_user(socket)
+    meeting = Enum.find(socket.assigns.live_meetings, &(&1.code == code))
+
+    if user && meeting do
+      case Meetings.share_input(meeting, user, socket.assigns.input.id) do
+        {:ok, _share, _input} ->
+          {:noreply, put_flash(socket, :info, "Shared into \"#{meeting.title}\"")}
+
+        _ ->
+          {:noreply, put_flash(socket, :error, "Could not share into the meeting.")}
+      end
+    else
+      {:noreply, put_flash(socket, :error, "That meeting is not live.")}
+    end
+  end
 
   def handle_event("toggle-report", _, socket),
     do: {:noreply, update(socket, :report_open, &(!&1))}
@@ -419,6 +437,31 @@ defmodule OollWeb.InputLive.Show do
                 style="width:100%;margin-top:12px"
               >Request to join</.link>
           <% end %>
+        </section>
+        <section :if={@live_meetings != []} class="card rail-card">
+          <div class="rail-head">
+            <.hlabel icon="video">Live meetings</.hlabel>
+          </div>
+          <p class="t-xs muted" style="margin-bottom:8px">
+            Share this Input into a live meeting in your Spaces.
+          </p>
+          <div
+            :for={m <- @live_meetings}
+            class="row between gap8"
+            style="margin:6px 0;align-items:center"
+          >
+            <div style="min-width:0">
+              <.link navigate={~p"/m/#{m.code}"} class="t-sm semi truncate">{m.title}</.link>
+              <div class="t-xs muted truncate">{m.space.name}</div>
+            </div>
+            <button
+              type="button"
+              class="btn btn-soft"
+              style="height:28px"
+              phx-click="share-to-meeting"
+              phx-value-code={m.code}
+            ><.ico name="pin" class="icon-12" /> Share</button>
+          </div>
         </section>
         <section :if={@more_from != []} class="card rail-card">
           <div class="rail-head">

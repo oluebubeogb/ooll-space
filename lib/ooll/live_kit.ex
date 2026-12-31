@@ -16,8 +16,38 @@ defmodule Ooll.LiveKit do
   def room_prefix,
     do: present(config()[:room_prefix]) || present(System.get_env("LIVEKIT_ROOM_PREFIX")) || "ooll"
 
+  def turn_url, do: present(config()[:turn_url]) || present(System.get_env("TURN_URL"))
+
+  def turn_username,
+    do: present(config()[:turn_username]) || present(System.get_env("TURN_USERNAME"))
+
+  def turn_credential,
+    do: present(config()[:turn_credential]) || present(System.get_env("TURN_CREDENTIAL"))
+
   def configured? do
     url() != nil and api_key() != nil and api_secret() != nil
+  end
+
+  @doc "Checks that the LiveKit HTTP endpoint answers. Returns {:ok, url} or {:error, reason}."
+  def health do
+    if configured?() do
+      http_url =
+        url()
+        |> String.replace_prefix("wss://", "https://")
+        |> String.replace_prefix("ws://", "http://")
+
+      try do
+        case Req.get(http_url, receive_timeout: 4000, retry: false) do
+          {:ok, %{status: status}} when status < 500 -> {:ok, http_url}
+          {:ok, %{status: status}} -> {:error, "LiveKit answered with HTTP #{status}"}
+          {:error, _} -> {:error, "Could not reach LiveKit at #{http_url}"}
+        end
+      rescue
+        _ -> {:error, "Could not reach LiveKit at #{http_url}"}
+      end
+    else
+      {:error, "LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are not set"}
+    end
   end
 
   @doc "Server-generated, URL-safe, unique room name."

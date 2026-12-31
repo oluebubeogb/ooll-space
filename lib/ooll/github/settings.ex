@@ -21,7 +21,9 @@ defmodule Ooll.GitHub.Settings do
     "posts_per_profile_per_day" => 3,
     "global_posts_per_day" => 50,
     "retention_days" => 90,
-    "valuation_paywall_enabled" => false
+    "valuation_paywall_enabled" => false,
+    "meetings_video_enabled" => false,
+    "meetings_enabled" => true
   }
 
   def defaults, do: @defaults

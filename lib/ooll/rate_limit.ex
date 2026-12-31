@@ -17,6 +17,7 @@ defmodule Ooll.RateLimit do
     upload: {60_000, 30},
     report: {3_600_000, 20},
     join: {3_600_000, 30},
+    meeting: {60_000, 10},
     valuation: {3_600_000, 30}
   }
 

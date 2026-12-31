@@ -23,7 +23,71 @@ defmodule Ooll.MeetingsTest do
 
     assert {:ok, meeting} = Meetings.create_instant(space, owner, %{"title" => "Standup"})
     assert meeting.status == "live"
+    assert meeting.code =~ ~r/^[a-z0-9]{9}$/
+    refute meeting.code == to_string(meeting.id)
+    assert Meetings.get_by_code(meeting.code).id == meeting.id
     assert {:error, :forbidden} = Meetings.create_instant(space, member, %{})
+  end
+
+  test "platform admin controls video, Space settings ignore allow_video", %{
+    owner: owner,
+    space: space
+  } do
+    Meetings.set_video_enabled(true)
+    assert Meetings.video_enabled?()
+    assert {:ok, with_video} = Meetings.create_instant(space, owner, %{"title" => "Video"})
+    assert with_video.settings["allow_video"] == true
+
+    Meetings.set_video_enabled(false)
+    assert {:ok, updated} =
+             Meetings.update_space_settings(space, owner, %{
+               "allow_video" => "true",
+               "allow_screenshare" => "true",
+               "default_start_mode" => "manual",
+               "max_participants" => "10"
+             })
+
+    assert Meetings.settings(updated)["allow_video"] == false
+  end
+
+  test "locked meeting blocks token for members but allows a host", %{
+    owner: owner,
+    member: member,
+    space: space
+  } do
+    prev = Application.get_env(:ooll, :livekit)
+    on_exit(fn -> Application.put_env(:ooll, :livekit, prev) end)
+
+    Application.put_env(:ooll, :livekit,
+      url: "wss://livekit.test",
+      api_key: "devkey",
+      api_secret: "secret-key-for-tests",
+      room_prefix: "ooll"
+    )
+
+    assert {:ok, meeting} = Meetings.create_instant(space, owner, %{"title" => "Locked"})
+    assert {:ok, _} = Meetings.set_locked(meeting, owner, true)
+    meeting = Meetings.get!(meeting.id)
+    assert meeting.locked
+    assert {:error, :locked} = Meetings.token(meeting, member)
+    assert {:ok, _token} = Meetings.token(meeting, owner)
+    assert Enum.any?(Meetings.list_events(meeting), &(&1.kind == "locked"))
+  end
+
+  test "scheduled meeting sends a reminder to members", %{owner: owner, member: member, space: space} do
+    at = DateTime.utc_now(:second) |> DateTime.add(3600, :second)
+
+    assert {:ok, meeting} =
+             Meetings.schedule(space, owner, %{
+               "title" => "Remind",
+               "scheduled_at" => DateTime.to_iso8601(at),
+               "start_mode" => "manual"
+             })
+
+    assert :ok = Meetings.send_reminder(meeting)
+
+    notifications = Ooll.Repo.all(Ooll.Notifications.Notification)
+    assert Enum.any?(notifications, &(&1.kind == "meeting_reminder" and &1.user_id == member.id))
   end
 
   test "manual scheduled meeting waits, then a permitted role starts it", %{

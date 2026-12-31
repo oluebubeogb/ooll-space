@@ -31,7 +31,10 @@ defmodule OollWeb.SpaceLive.Show do
        new_channel: false,
        edit_pin: false,
        schedule_meeting: false,
-       meeting_settings_open: false
+       meeting_settings_open: false,
+       past_meetings: [],
+       live_meeting: nil,
+       live_space_ids: MapSet.new()
      )
      |> assign(
        meta: %{title: "#{space.name} · Space on ooll.space", description: space.description}
@@ -48,6 +51,8 @@ defmodule OollWeb.SpaceLive.Show do
     m = Spaces.membership(space, user)
     member = match?(%{status: "active"}, m)
     admin = Spaces.admin?(space, user)
+    active_member = user && match?(%{status: "active"}, m)
+    active_meetings = if active_member, do: Meetings.active_for_space(space), else: []
 
     assign(socket,
       membership: m,
@@ -60,16 +65,11 @@ defmodule OollWeb.SpaceLive.Show do
       channels: Spaces.channels(space, user),
       can_start_meeting: user && Meetings.enabled?() && Meetings.can_start_meeting?(space, user),
       meetings_enabled: Meetings.enabled?(),
-      active_meetings:
-        if(user && match?(%{status: "active"}, m),
-          do: Meetings.active_for_space(space),
-          else: []
-        ),
-      upcoming_meetings:
-        if(user && match?(%{status: "active"}, m),
-          do: Meetings.upcoming_for_space(space),
-          else: []
-        ),
+      active_meetings: active_meetings,
+      live_meeting: Enum.find(active_meetings, &(&1.status == "live")),
+      upcoming_meetings: if(active_member, do: Meetings.upcoming_for_space(space), else: []),
+      past_meetings: if(active_member, do: Meetings.past_for_space(space, 5), else: []),
+      live_space_ids: if(user, do: Meetings.live_space_ids(), else: MapSet.new()),
       meeting_settings: Meetings.settings(space)
     )
   end
@@ -253,14 +253,19 @@ defmodule OollWeb.SpaceLive.Show do
     user = LiveHooks.current_user(socket)
 
     with true <- socket.assigns.can_start_meeting,
+         :ok <- RateLimit.check(:meeting, user.id),
          {:ok, meeting} <-
            Meetings.create_instant(socket.assigns.space, user, %{
              "channel_id" => socket.assigns.channel && socket.assigns.channel.id,
              "title" => "#{socket.assigns.space.name} meeting"
            }) do
-      {:noreply, push_navigate(socket, to: ~p"/m/#{meeting.id}")}
+      {:noreply, push_navigate(socket, to: ~p"/m/#{meeting.code}")}
     else
-      _ -> {:noreply, put_flash(socket, :error, "You cannot start a meeting here.")}
+      {:error, :rate_limited} ->
+        {:noreply, put_flash(socket, :error, "You're starting meetings fast. Wait a few seconds.")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "You cannot start a meeting here.")}
     end
   end
 
@@ -271,7 +276,7 @@ defmodule OollWeb.SpaceLive.Show do
          meeting when not is_nil(meeting) <- Meetings.get(parse_id(id)),
          true <- meeting.space_id == socket.assigns.space.id,
          {:ok, meeting} <- Meetings.start_meeting(meeting, user) do
-      {:noreply, push_navigate(socket, to: ~p"/m/#{meeting.id}")}
+      {:noreply, push_navigate(socket, to: ~p"/m/#{meeting.code}")}
     else
       _ -> {:noreply, put_flash(socket, :error, "Could not start this meeting.")}
     end
@@ -281,11 +286,14 @@ defmodule OollWeb.SpaceLive.Show do
     user = LiveHooks.current_user(socket)
     meeting = Meetings.get(parse_id(id))
 
-    if meeting && meeting.space_id == socket.assigns.space.id do
-      Meetings.cancel_meeting(meeting, user)
+    if meeting && user && meeting.space_id == socket.assigns.space.id do
+      case Meetings.cancel_meeting(meeting, user) do
+        {:ok, _} -> {:noreply, socket |> put_flash(:info, "Meeting cancelled") |> reload_meetings()}
+        {:error, _} -> {:noreply, put_flash(socket, :error, "Could not cancel this meeting.")}
+      end
+    else
+      {:noreply, put_flash(socket, :error, "Could not cancel this meeting.")}
     end
-
-    {:noreply, socket |> put_flash(:info, "Meeting cancelled") |> reload_meetings()}
   end
 
   def handle_event("toggle-schedule", _, socket),
@@ -295,7 +303,7 @@ defmodule OollWeb.SpaceLive.Show do
     user = LiveHooks.current_user(socket)
 
     with true <- socket.assigns.can_start_meeting,
-         :ok <- RateLimit.check(:post, user.id),
+         :ok <- RateLimit.check(:meeting, user.id),
          {:ok, meeting} <- Meetings.schedule(socket.assigns.space, user, attrs) do
       {:noreply,
        socket
@@ -341,6 +349,24 @@ defmodule OollWeb.SpaceLive.Show do
     end
   end
 
+  def handle_event("pin-to-meeting", %{"id" => id}, socket) do
+    user = LiveHooks.current_user(socket)
+
+    case socket.assigns.live_meeting do
+      nil ->
+        {:noreply, put_flash(socket, :error, "No live meeting in this Space.")}
+
+      meeting ->
+        case user && Meetings.share_input(meeting, user, parse_id(id)) do
+          {:ok, _share, _input} ->
+            {:noreply, put_flash(socket, :info, "Input pinned to the live meeting")}
+
+          _ ->
+            {:noreply, put_flash(socket, :error, "Could not pin to the meeting.")}
+        end
+    end
+  end
+
   defp parse_id(id) do
     case Integer.parse(to_string(id)) do
       {n, _} -> n
@@ -353,9 +379,14 @@ defmodule OollWeb.SpaceLive.Show do
     user = LiveHooks.current_user(socket)
 
     if user && socket.assigns.member do
+      active = Meetings.active_for_space(space)
+
       assign(socket,
-        active_meetings: Meetings.active_for_space(space),
-        upcoming_meetings: Meetings.upcoming_for_space(space)
+        active_meetings: active,
+        live_meeting: Enum.find(active, &(&1.status == "live")),
+        upcoming_meetings: Meetings.upcoming_for_space(space),
+        past_meetings: Meetings.past_for_space(space, 5),
+        live_space_ids: Meetings.live_space_ids()
       )
     else
       socket
@@ -369,7 +400,8 @@ defmodule OollWeb.SpaceLive.Show do
              :meeting_started,
              :meeting_waiting,
              :meeting_ended,
-             :meeting_cancelled
+             :meeting_cancelled,
+             :meeting_locked
            ],
       do: {:noreply, reload_meetings(socket)}
 
@@ -447,7 +479,10 @@ defmodule OollWeb.SpaceLive.Show do
             <.pj_av name={s.name} color={s.avatar_color} class="sp-ico" />
             <div style="min-width:0">
               <div class="sp-name">
-                {s.name}<.vb :if={s.verified} kind="org" /><.ico
+                {s.name}<.vb :if={s.verified} kind="org" /><span
+                  :if={MapSet.member?(@live_space_ids, s.id)}
+                  class="tag tag-live"
+                >live</span><.ico
                   :if={s.visibility == "private"}
                   name="lock"
                   class="icon-12"
@@ -572,7 +607,7 @@ defmodule OollWeb.SpaceLive.Show do
                   >Start now</button>
                   <.link
                     :if={m.status == "live"}
-                    navigate={~p"/m/#{m.id}"}
+                    navigate={~p"/m/#{m.code}"}
                     class="btn btn-primary"
                     style="height:28px"
                   >Join</.link>
@@ -677,6 +712,14 @@ defmodule OollWeb.SpaceLive.Show do
                     </div>
                     <div :if={m.body != ""} class="m-text">{linkify(m.body)}</div>
                     <.embed :if={m.shared_input} input={m.shared_input} />
+                    <button
+                      :if={m.shared_input && @live_meeting}
+                      type="button"
+                      class="btn btn-ghost"
+                      style="height:26px;margin-top:4px"
+                      phx-click="pin-to-meeting"
+                      phx-value-id={m.shared_input.id}
+                    ><.ico name="pin" class="icon-12" /> Pin to live meeting</button>
                   </div>
                 </div>
               </div>
@@ -782,17 +825,40 @@ defmodule OollWeb.SpaceLive.Show do
             class="member"
             style="justify-content:space-between"
           >
-            <.link navigate={~p"/m/#{m.id}"} class="nm">{m.title}</.link>
+            <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
             <span class={"tag #{if m.status == "live", do: "tag-live", else: "tag-open"}"}>{m.status}</span>
           </div>
           <div
             :for={m <- @upcoming_meetings}
             class="member"
+            style="justify-content:space-between;gap:6px"
+          >
+            <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
+            <span class="row gap6" style="align-items:center">
+              <span class="t-xs muted">{Calendar.strftime(m.scheduled_at, "%d %b %H:%M")} UTC</span>
+              <button
+                :if={@can_start_meeting}
+                type="button"
+                class="btn btn-ghost"
+                style="height:24px;padding:0 6px"
+                phx-click="cancel-meeting"
+                phx-value-id={m.id}
+                data-confirm="Cancel this meeting?"
+              >Cancel</button>
+            </span>
+          </div>
+          <div :if={@past_meetings != []} class="t-xs muted" style="margin-top:8px">Past</div>
+          <div
+            :for={m <- @past_meetings}
+            class="member"
             style="justify-content:space-between"
           >
-            <.link navigate={~p"/m/#{m.id}"} class="nm">{m.title}</.link>
-            <span class="t-xs muted">{Calendar.strftime(m.scheduled_at, "%d %b %H:%M")} UTC</span>
+            <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
+            <span class="t-xs muted">{m.status}</span>
           </div>
+          <.link navigate={~p"/s/#{@space.slug}/meetings"} class="t-xs" style="display:inline-block;margin-top:8px">
+            All meetings
+          </.link>
           <button
             :if={@admin}
             type="button"
@@ -840,14 +906,6 @@ defmodule OollWeb.SpaceLive.Show do
                 value="true"
                 checked={(@meeting_settings["allow_screenshare"]) != false}
               /> Allow screen share
-            </label>
-            <label class="row gap6 t-sm" style="display:flex">
-              <input
-                type="checkbox"
-                name="settings[allow_video]"
-                value="true"
-                checked={(@meeting_settings["allow_video"]) == true}
-              /> Allow camera
             </label>
             <div>
               <label for="meet-max" class="t-xs muted">Max participants</label>
