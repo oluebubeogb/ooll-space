@@ -927,7 +927,7 @@ defmodule Ooll.DeveloperValuation.Intel do
     |> Enum.join(", ")
   end
 
-  defp active_months(activities, repos \\ []) do
+  defp active_months(activities, repos) do
     cutoff = DateTime.add(DateTime.utc_now(:second), -365 * 86_400, :second)
 
     dates =

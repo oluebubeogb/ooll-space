@@ -165,7 +165,7 @@ defmodule OollWeb.ValuationFullReport do
         </div>
         <div :if={@salary["available"] == true} class="val-salary">
           <div class="val-salary-col">
-            <div class="l">{@salary["heading"] || "Estimated monthly salary"}</div>
+            <div class="l">{(@salary["heading"] || "Estimated monthly salary")}</div>
           </div>
           <div class="val-salary-money">
             <span class="val-range">{short_money(@salary["min"])}</span>
@@ -178,7 +178,7 @@ defmodule OollWeb.ValuationFullReport do
           </div>
         </div>
         <p :if={@salary["available"] != true} class="t-sm muted" style="margin-top:8px">
-          {@salary["heading"] || "Estimated monthly salary"]}
+          {(@salary["heading"] || "Estimated monthly salary")}
         </p>
         <p :if={@salary["available"] != true} class="t-sm muted">{@salary["context_line"]}</p>
         <p :if={@salary["available"] != true} class="t-sm fg2">
