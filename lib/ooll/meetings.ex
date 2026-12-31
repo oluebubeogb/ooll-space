@@ -443,7 +443,7 @@ defmodule Ooll.Meetings do
   end
 
   @doc "Number of people currently in the room, from Presence."
-  def participant_count(%Meeting{id: id}), do: length(Presence.list(presence_topic(id)))
+  def participant_count(%Meeting{id: id}), do: map_size(Presence.list(presence_topic(id)))
 
   ## Host controls ----------------------------------------------------------
 
