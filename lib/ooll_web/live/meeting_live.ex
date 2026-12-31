@@ -4,13 +4,29 @@ defmodule OollWeb.MeetingLive do
 
   alias Ooll.{Meetings, LiveKit}
   alias OollWeb.{LiveHooks, Presence, UI}
-  alias Ooll.Meetings.Meeting
+  alias Ooll.Meetings.{Meeting, Participant}
 
   @impl true
   def mount(%{"code" => code}, _session, socket) do
     user = LiveHooks.current_user(socket)
     meeting = Meetings.get_by_code(code)
 
+    cond do
+      is_nil(user) ->
+        {:ok, redirect(socket, to: ~p"/users/log-in")}
+
+      meeting ->
+        mount_meeting(socket, meeting, user)
+
+      true ->
+        {:ok,
+         socket
+         |> put_flash(:error, "Meeting not found")
+         |> push_navigate(to: ~p"/spaces")}
+    end
+  end
+
+  defp mount_meeting(socket, meeting, user) do
     if meeting do
       member = Meetings.can_join_meeting?(meeting, user)
 
@@ -19,12 +35,7 @@ defmodule OollWeb.MeetingLive do
         Phoenix.PubSub.subscribe(Ooll.PubSub, Meetings.presence_topic(meeting.id))
 
         if member do
-          Presence.track(self(), Meetings.presence_topic(meeting.id), to_string(user.id), %{
-            name: user.name || user.username,
-            muted: false,
-            screensharing: false,
-            hand: false
-          })
+          Participant.join(meeting.id, user, %{muted: false, screensharing: false, hand: false})
         end
       end
 
@@ -48,7 +59,8 @@ defmodule OollWeb.MeetingLive do
          focused: nil,
          inputs: [],
          query: "",
-         participants: []
+         participants: [],
+         chat_href: chat_href(meeting)
        )
        |> assign(
          meta: %{
@@ -60,11 +72,13 @@ defmodule OollWeb.MeetingLive do
        |> load_shares()
        |> load_inputs()
        |> sync_participants()}
-    else
-      {:ok,
-       socket
-       |> put_flash(:error, "Meeting not found")
-       |> push_navigate(to: ~p"/spaces")}
+    end
+  end
+
+  defp chat_href(meeting) do
+    case meeting.channel do
+      %{name: name} when is_binary(name) -> ~p"/s/#{meeting.space.slug}/#{name}"
+      _ -> ~p"/s/#{meeting.space.slug}"
     end
   end
 
@@ -139,21 +153,7 @@ defmodule OollWeb.MeetingLive do
   end
 
   defp update_presence(socket, user, changes) do
-    meta = presence_meta(socket, user)
-
-    base = %{
-      name: Map.get(meta, :name) || user.name || user.username,
-      muted: Map.get(meta, :muted) == true,
-      screensharing: Map.get(meta, :screensharing) == true,
-      hand: Map.get(meta, :hand) == true
-    }
-
-    Presence.update(
-      self(),
-      Meetings.presence_topic(socket.assigns.meeting.id),
-      to_string(user.id),
-      Map.merge(base, changes)
-    )
+    Participant.update(socket.assigns.meeting.id, user.id, changes)
   end
 
   defp reload(socket, user) do
@@ -314,16 +314,34 @@ defmodule OollWeb.MeetingLive do
     {:noreply, socket |> assign(query: q) |> load_inputs()}
   end
 
+  def handle_event("leave-call", _, socket) do
+    user = LiveHooks.current_user(socket)
+
+    if user do
+      Participant.leave(socket.assigns.meeting.id, user.id)
+    end
+
+    {:noreply, socket}
+  end
+
   @impl true
   def handle_info({:meeting_mute_all, _meeting}, socket) do
     {:noreply, push_event(socket, "meeting:mute_all", %{})}
+  end
+
+  def handle_info({:meeting_ended, %Meeting{id: id}}, socket) do
+    if id == socket.assigns.meeting.id do
+      socket = push_event(socket, "meeting:force_end", %{})
+      {:noreply, reload(socket, LiveHooks.current_user(socket))}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_info({event, %Meeting{id: id}}, socket)
       when event in [
              :meeting_started,
              :meeting_waiting,
-             :meeting_ended,
              :meeting_cancelled,
              :meeting_locked
            ] do
@@ -394,6 +412,7 @@ defmodule OollWeb.MeetingLive do
             </div>
           </div>
           <div class="row gap8" style="flex-wrap:wrap">
+            <.link navigate={@chat_href} class="btn btn-soft"><.ico name="chat" class="icon-14" /> Space chat</.link>
             <button
               :if={@can_start && @meeting.status in ~w(scheduled waiting)}
               type="button"
@@ -500,6 +519,10 @@ defmodule OollWeb.MeetingLive do
                   :if={@token}
                   id="meeting-stage"
                   phx-hook="LiveKitMeeting"
+                  data-code={@meeting.code}
+                  data-title={@meeting.title}
+                  data-space={@space.name}
+                  data-chat-href={@chat_href}
                   data-token={@token}
                   data-url={@livekit_url}
                   data-allow-screenshare={to_string((@meeting.settings["allow_screenshare"]) != false)}

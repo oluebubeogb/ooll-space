@@ -1,183 +1,747 @@
-// LiveKit meeting hook: audio by default, native screen share, optional camera.
-// The LiveKit client is loaded from a CDN at runtime so the bundle stays small.
+// LiveKit meeting call manager, page hook and incoming meeting ringer.
+// The audio connection lives outside the LiveView page, so moving to other
+// pages (Space chat, feed, profile) keeps the call going. A small dock shows
+// the call and gives quick links back to the meeting and the Space chat.
 const LIVEKIT_CDN = "https://cdn.jsdelivr.net/npm/livekit-client@2/+esm"
 
-export const LiveKitMeeting = {
-  async mounted() {
-    const url = this.el.dataset.url
-    const token = this.el.dataset.token
-    const allowScreen = this.el.dataset.allowScreenshare !== "false"
-    const allowVideo = this.el.dataset.allowVideo === "true"
+const csrfToken = () =>
+  document.querySelector("meta[name='csrf-token']")?.getAttribute("content") || ""
 
-    this.statusEl = this.el.querySelector("#lk-status")
-    this.tilesEl = this.el.querySelector("#lk-tiles")
-    this.status = (text) => { if (this.statusEl) this.statusEl.textContent = text }
+// The call is saved per tab so it can rejoin after a full page reload or a
+// move to a page in another LiveView session.
+const CALL_STORE = "ooll:call:v1"
 
-    if (!token || !url) {
-      this.status("Audio is not connected.")
-      return
+function saveCall(data) {
+  try { sessionStorage.setItem(CALL_STORE, JSON.stringify(data)) } catch (_e) {}
+}
+
+function loadCall() {
+  try {
+    const raw = sessionStorage.getItem(CALL_STORE)
+    if (!raw) return null
+    const data = JSON.parse(raw)
+    if (!data || !data.code || !data.token || !data.url || Date.now() - (data.savedAt || 0) > 2 * 60 * 60 * 1000) {
+      sessionStorage.removeItem(CALL_STORE)
+      return null
+    }
+    return data
+  } catch (_e) {
+    return null
+  }
+}
+
+function clearCall() {
+  try { sessionStorage.removeItem(CALL_STORE) } catch (_e) {}
+}
+
+// LiveView navigation keeps the page (and the call) alive; cross-session
+// moves fall back to a full load and the saved call rejoins by itself.
+function navigateTo(href) {
+  if (window.liveSocket && typeof window.liveSocket.pushNavigate === "function") {
+    window.liveSocket.pushNavigate(href)
+  } else {
+    window.location.href = href
+  }
+}
+
+function remember(session) {
+  if (!session || !session.token || !session.url) return
+  saveCall({
+    code: session.code,
+    meta: session.meta,
+    url: session.url,
+    token: session.token,
+    allowScreen: session.allowScreen,
+    allowVideo: session.allowVideo,
+    turnUrl: session.turnUrl,
+    turnUsername: session.turnUsername,
+    turnCredential: session.turnCredential,
+    savedAt: Date.now(),
+  })
+}
+
+const CallManager = {
+  session: null,
+  client: null,
+
+  loadClient() {
+    if (!this.client) {
+      this.client = import(/* webpackIgnore: true */ LIVEKIT_CDN).catch((e) => {
+        this.client = null
+        throw e
+      })
+    }
+    return this.client
+  },
+
+  async join(opts) {
+    if (this.session && this.session.code === opts.code) {
+      Object.assign(this.session.meta, {
+        title: opts.title || this.session.meta.title,
+        space: opts.space || this.session.meta.space,
+        chatHref: opts.chatHref || this.session.meta.chatHref,
+      })
+      remember(this.session)
+      this.renderDock()
+      this.notify()
+      return this.session
     }
 
-    this.status("Connecting…")
+    if (this.session) this.disconnect()
+
+    const session = {
+      code: opts.code,
+      meta: {
+        title: opts.title || "Meeting",
+        space: opts.space || "",
+        chatHref: opts.chatHref || "",
+      },
+      url: opts.url,
+      token: opts.token,
+      allowScreen: opts.allowScreen !== false && opts.allowScreen !== "false",
+      allowVideo: opts.allowVideo === true || opts.allowVideo === "true",
+      turnUrl: opts.turnUrl || "",
+      turnUsername: opts.turnUsername || "",
+      turnCredential: opts.turnCredential || "",
+      room: null,
+      status: "Connecting…",
+      muted: false,
+      sharing: false,
+      camOn: false,
+      connected: false,
+      listeners: new Set(),
+      hook: null,
+      tilesEl: null,
+      videoTracks: new Map(),
+      dockEl: null,
+      mediaEl: null,
+    }
+
+    this.session = session
+    remember(session)
+    this.ensureDock(session)
+    this.notify()
+
+    if (!opts.token || !opts.url) {
+      clearCall()
+      session.status = "Audio is not connected."
+      this.notify()
+      return session
+    }
 
     let mod
     try {
-      mod = await import(/* webpackIgnore: true */ LIVEKIT_CDN)
+      mod = await this.loadClient()
     } catch (_e) {
-      this.status("Could not load the audio client. Check your connection and reload.")
-      return
+      session.status = "Could not load the audio client. Check your connection and reload."
+      this.notify()
+      return session
     }
 
+    if (this.session !== session) return session
+
     const {Room, RoomEvent, Track} = mod
-    const turnUrl = this.el.dataset.turnUrl
     const roomOpts = {adaptiveStream: true, dynacast: true}
 
-    if (turnUrl) {
+    if (session.turnUrl) {
       roomOpts.rtcConfig = {
         iceServers: [{
-          urls: turnUrl,
-          username: this.el.dataset.turnUsername || undefined,
-          credential: this.el.dataset.turnCredential || undefined
-        }]
+          urls: session.turnUrl,
+          username: session.turnUsername || undefined,
+          credential: session.turnCredential || undefined,
+        }],
       }
     }
 
     const room = new Room(roomOpts)
-    this.room = room
-
-    this.handleEvent("meeting:mute_all", async () => {
-      try {
-        if (room.localParticipant.isMicrophoneEnabled) {
-          await room.localParticipant.setMicrophoneEnabled(false)
-          const btn = this.el.querySelector("[data-lk-mic]")
-          const span = btn && btn.querySelector("span")
-          if (span) span.textContent = "Unmute"
-          this.pushState()
-          this.status("A host asked everyone to mute.")
-        }
-      } catch (_e) {}
-    })
-
-    const label = (wrap, text) => {
-      const el = document.createElement("span")
-      el.className = "lk-label"
-      el.textContent = text
-      wrap.appendChild(el)
-    }
-
-    const tileFor = (track, text) => {
-      const wrap = document.createElement("div")
-      wrap.className = "lk-tile"
-      const el = track.attach()
-      wrap.appendChild(el)
-      label(wrap, text)
-      if (this.tilesEl) this.tilesEl.appendChild(wrap)
-      track.on("ended", () => wrap.remove())
-      return wrap
-    }
+    session.room = room
 
     room.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
-      const name = participant?.name || participant?.identity || "Guest"
+      if (this.session !== session) return
+
       if (track.kind === Track.Kind.Audio) {
-        const el = track.attach()
-        el.autoplay = true
-        el.style.display = "none"
-        this.el.appendChild(el)
+        const audio = track.attach()
+        audio.autoplay = true
+        audio.style.display = "none"
+        session.mediaEl.appendChild(audio)
       } else {
-        tileFor(track, name)
+        const name = participant?.name || participant?.identity || "Guest"
+        session.videoTracks.set(track, name)
+        this.renderTiles(session)
       }
     })
 
     room.on(RoomEvent.TrackUnsubscribed, (track) => {
-      track.detach().forEach((el) => el.remove())
+      if (track.kind !== Track.Kind.Audio) session.videoTracks.delete(track)
+      try { track.detach().forEach((el) => el.remove()) } catch (_e) {}
+      if (this.session === session) this.renderTiles(session)
     })
 
     room.on(RoomEvent.LocalTrackPublished, (pub) => {
       if (pub.track && pub.track.kind === Track.Kind.Video) {
-        const wrap = tileFor(pub.track, "You")
-        wrap.classList.add("lk-local")
+        session.videoTracks.set(pub.track, "You")
+        this.renderTiles(session)
       }
     })
 
+    room.on(RoomEvent.LocalTrackUnpublished, (pub) => {
+      if (pub.track) session.videoTracks.delete(pub.track)
+      this.renderTiles(session)
+    })
+
     room.on(RoomEvent.Disconnected, () => {
-      this.status("You left the room.")
+      if (this.session === session) {
+        session.connected = false
+        session.status = "You left the room."
+        this.notify()
+        this.removeDock(session)
+        this.session = null
+        clearCall()
+      }
     })
 
     try {
-      await room.connect(url, token)
+      await room.connect(session.url, session.token)
+
+      if (this.session !== session) {
+        try { room.disconnect() } catch (_e) {}
+        return session
+      }
+
       await room.localParticipant.setMicrophoneEnabled(true)
-      this.status("Connected. Your microphone is on.")
-      this.pushState()
+      session.connected = true
+      session.muted = !room.localParticipant.isMicrophoneEnabled
+      session.status = "Connected. Your microphone is on."
+      this.notify()
+      this.pushState(session)
     } catch (e) {
-      this.status("Could not join audio: " + (e?.message || e))
+      session.status = "Could not join audio: " + (e?.message || e)
+      this.notify()
+
+      if (opts.savedAt) {
+        // A saved call that cannot reconnect is stale.
+        clearCall()
+        this.disconnect()
+      }
     }
 
-    const setLabel = (btn, text) => {
+    return session
+  },
+
+  restore() {
+    if (this.session) return
+    const saved = loadCall()
+    if (saved) this.join(saved)
+  },
+
+  state(session) {
+    return {
+      status: session.status,
+      muted: session.muted,
+      sharing: session.sharing,
+      camOn: session.camOn,
+      connected: session.connected,
+    }
+  },
+
+  notify() {
+    const session = this.session
+    if (!session) return
+    session.listeners.forEach((fn) => {
+      try { fn(this.state(session)) } catch (_e) {}
+    })
+    this.renderDock()
+  },
+
+  pushState(session) {
+    const s = session || this.session
+    if (!s || !s.hook) return
+    try {
+      s.hook.pushEvent("media-state", {muted: s.muted, screensharing: s.sharing})
+    } catch (_e) {}
+  },
+
+  addListener(fn) {
+    if (this.session && fn) this.session.listeners.add(fn)
+  },
+
+  removeListener(fn) {
+    if (this.session && fn) this.session.listeners.delete(fn)
+  },
+
+  bindHook(hook) {
+    const session = this.session
+    if (!session) return
+    session.hook = hook
+    session.tilesEl = hook.tilesEl
+    this.renderTiles(session)
+    if (hook.listener) this.notify()
+  },
+
+  detachHook(hook) {
+    const session = this.session
+    if (session && session.hook === hook) {
+      session.hook = null
+      session.tilesEl = null
+      session.videoTracks.forEach((_, track) => {
+        try { track.detach().forEach((el) => el.remove()) } catch (_e) {}
+      })
+    }
+  },
+
+  renderTiles(session) {
+    const s = session || this.session
+    if (!s || !s.tilesEl) return
+
+    s.videoTracks.forEach((_, track) => {
+      try { track.detach().forEach((el) => el.remove()) } catch (_e) {}
+    })
+
+    s.tilesEl.textContent = ""
+
+    s.videoTracks.forEach((name, track) => {
+      const wrap = document.createElement("div")
+      wrap.className = "lk-tile" + (name === "You" ? " lk-local" : "")
+      const el = track.attach()
+      wrap.appendChild(el)
+      const label = document.createElement("span")
+      label.className = "lk-label"
+      label.textContent = name
+      wrap.appendChild(label)
+      s.tilesEl.appendChild(wrap)
+    })
+  },
+
+  async toggleMic() {
+    const s = this.session
+    const lp = s && s.room && s.room.localParticipant
+    if (!lp) return
+
+    try {
+      const on = !lp.isMicrophoneEnabled
+      await lp.setMicrophoneEnabled(on)
+      s.muted = !on
+      s.status = on ? "Your microphone is on." : "Your microphone is muted."
+      this.notify()
+      this.pushState(s)
+    } catch (_e) {
+      s.status = "Could not use the microphone."
+      this.notify()
+    }
+  },
+
+  async muteAll() {
+    const s = this.session
+    const lp = s && s.room && s.room.localParticipant
+    if (!lp) return
+
+    try {
+      if (lp.isMicrophoneEnabled) {
+        await lp.setMicrophoneEnabled(false)
+        s.muted = true
+        s.status = "A host asked everyone to mute."
+        this.notify()
+        this.pushState(s)
+      }
+    } catch (_e) {}
+  },
+
+  async toggleScreen() {
+    const s = this.session
+    const lp = s && s.room && s.room.localParticipant
+    if (!lp || !s.allowScreen) return
+
+    try {
+      const on = !lp.isScreenShareEnabled
+      await lp.setScreenShareEnabled(on)
+      s.sharing = on
+      this.notify()
+      this.pushState(s)
+    } catch (_e) {
+      s.status = "Screen share was cancelled."
+      this.notify()
+    }
+  },
+
+  async toggleCam() {
+    const s = this.session
+    const lp = s && s.room && s.room.localParticipant
+    if (!lp || !s.allowVideo) return
+
+    try {
+      const on = !lp.isCameraEnabled
+      await lp.setCameraEnabled(on)
+      s.camOn = on
+      this.notify()
+      this.pushState(s)
+    } catch (_e) {
+      s.status = "Could not use the camera."
+      this.notify()
+    }
+  },
+
+  leave() {
+    const s = this.session
+    if (!s) return
+    const code = s.code
+    this.disconnect()
+
+    fetch(`/m/${encodeURIComponent(code)}/leave`, {
+      method: "POST",
+      headers: {"x-csrf-token": csrfToken()},
+      keepalive: true,
+    }).catch(() => {})
+  },
+
+  disconnect() {
+    const s = this.session
+    if (!s) return
+    this.session = null
+    clearCall()
+    s.connected = false
+    s.status = "You left audio."
+
+    s.listeners.forEach((fn) => {
+      try { fn(this.state(s)) } catch (_e) {}
+    })
+
+    try { if (s.room) s.room.disconnect() } catch (_e) {}
+    if (s.mediaEl) s.mediaEl.innerHTML = ""
+    if (s.dockEl) s.dockEl.remove()
+    s.videoTracks.clear()
+  },
+
+  ensureDock(session) {
+    if (!session.mediaEl) {
+      let media = document.getElementById("call-media")
+      if (!media) {
+        media = document.createElement("div")
+        media.id = "call-media"
+        media.style.display = "none"
+        document.body.appendChild(media)
+      }
+      session.mediaEl = media
+    }
+
+    let dock = document.getElementById("call-dock")
+    if (!dock) {
+      dock = document.createElement("div")
+      dock.id = "call-dock"
+      dock.className = "call-dock"
+      dock.setAttribute("role", "status")
+      document.body.appendChild(dock)
+    }
+    session.dockEl = dock
+    this.renderDock()
+  },
+
+  removeDock(session) {
+    if (session.mediaEl) session.mediaEl.remove()
+    if (session.dockEl) session.dockEl.remove()
+  },
+
+  renderDock() {
+    const s = this.session
+    if (!s || !s.dockEl) return
+
+    const onMeetingPage = location.pathname === "/m/" + s.code
+    s.dockEl.hidden = onMeetingPage
+    if (onMeetingPage) return
+
+    const dock = s.dockEl
+    dock.textContent = ""
+
+    const stateEl = document.createElement("span")
+    stateEl.className = "call-state"
+    const dot = document.createElement("span")
+    dot.className = "call-dot"
+    const title = document.createElement("span")
+    title.className = "call-title"
+    title.textContent = s.connected ? s.meta.title : s.status
+    title.title = s.meta.title + (s.meta.space ? " · " + s.meta.space : "")
+    stateEl.append(dot, title)
+
+    const actions = document.createElement("span")
+    actions.className = "call-actions"
+
+    if (s.meta.chatHref) {
+      const chat = document.createElement("a")
+      chat.className = "btn btn-soft"
+      chat.href = s.meta.chatHref
+      chat.textContent = "Space chat"
+      chat.addEventListener("click", (ev) => { ev.preventDefault(); navigateTo(s.meta.chatHref) })
+      actions.appendChild(chat)
+    }
+
+    const open = document.createElement("a")
+    open.className = "btn btn-soft"
+    open.href = "/m/" + encodeURIComponent(s.code)
+    open.textContent = "Open meeting"
+    open.addEventListener("click", (ev) => { ev.preventDefault(); navigateTo("/m/" + encodeURIComponent(s.code)) })
+    actions.appendChild(open)
+
+    const mic = document.createElement("button")
+    mic.type = "button"
+    mic.className = "btn btn-soft"
+    mic.textContent = s.muted ? "Unmute" : "Mute"
+    mic.addEventListener("click", () => this.toggleMic())
+    actions.appendChild(mic)
+
+    const leave = document.createElement("button")
+    leave.type = "button"
+    leave.className = "btn btn-ghost"
+    leave.textContent = "Leave"
+    leave.addEventListener("click", () => this.leave())
+    actions.appendChild(leave)
+
+    dock.append(stateEl, actions)
+  },
+}
+
+export const LiveKitMeeting = {
+  mounted() {
+    this.handleEvent("meeting:mute_all", () => CallManager.muteAll())
+    this.handleEvent("meeting:force_end", () => {
+      if (CallManager.session && CallManager.session.code === this.el.dataset.code) {
+        CallManager.disconnect()
+      }
+    })
+
+    this.onClick = (ev) => {
+      if (ev.target.closest("[data-lk-mic]")) {
+        ev.preventDefault()
+        CallManager.toggleMic()
+      } else if (ev.target.closest("[data-lk-screen]")) {
+        ev.preventDefault()
+        CallManager.toggleScreen()
+      } else if (ev.target.closest("[data-lk-cam]")) {
+        ev.preventDefault()
+        CallManager.toggleCam()
+      } else if (ev.target.closest("[data-lk-leave]")) {
+        ev.preventDefault()
+        CallManager.leave()
+        try { this.pushEvent("leave-call", {}) } catch (_e) {}
+      }
+    }
+
+    this.el.addEventListener("click", this.onClick)
+    this.bind()
+  },
+
+  updated() {
+    const code = this.el.dataset.code
+    if (CallManager.session && CallManager.session.code === code) {
+      if (this.el.dataset.title) CallManager.session.meta.title = this.el.dataset.title
+      CallManager.renderDock()
+      return
+    }
+    // A different meeting or a fresh token on the same element: join again.
+    if (this.el.dataset.token) this.bind()
+  },
+
+  destroyed() {
+    if (this.onClick) this.el.removeEventListener("click", this.onClick)
+    CallManager.removeListener(this.listener)
+    CallManager.detachHook(this)
+    setTimeout(() => CallManager.renderDock(), 50)
+  },
+
+  bind() {
+    const el = this.el
+    this.statusEl = el.querySelector("#lk-status")
+    this.tilesEl = el.querySelector("#lk-tiles")
+    this.listener = (state) => this.paint(state)
+
+    CallManager.join({
+      code: el.dataset.code,
+      title: el.dataset.title,
+      space: el.dataset.space,
+      chatHref: el.dataset.chatHref,
+      url: el.dataset.url,
+      token: el.dataset.token,
+      allowScreen: el.dataset.allowScreenshare,
+      allowVideo: el.dataset.allowVideo,
+      turnUrl: el.dataset.turnUrl,
+      turnUsername: el.dataset.turnUsername,
+      turnCredential: el.dataset.turnCredential,
+    })
+
+    CallManager.addListener(this.listener)
+    CallManager.bindHook(this)
+  },
+
+  paint(state) {
+    if (this.statusEl) this.statusEl.textContent = state.status
+
+    const setLabel = (selector, text) => {
+      const btn = this.el.querySelector(selector)
+      if (!btn) return
       const span = btn.querySelector("span")
       if (span) span.textContent = text
       else btn.textContent = text
     }
 
-    this.el.addEventListener("click", async (ev) => {
-      const mic = ev.target.closest("[data-lk-mic]")
-      const screen = ev.target.closest("[data-lk-screen]")
-      const cam = ev.target.closest("[data-lk-cam]")
-      const leave = ev.target.closest("[data-lk-leave]")
+    setLabel("[data-lk-mic]", state.muted ? "Unmute" : "Mute")
+    setLabel("[data-lk-screen]", state.sharing ? "Stop sharing" : "Share screen")
+    setLabel("[data-lk-cam]", state.camOn ? "Camera off" : "Camera on")
+  },
+}
 
-      if (mic) {
-        try {
-          const on = !room.localParticipant.isMicrophoneEnabled
-          await room.localParticipant.setMicrophoneEnabled(on)
-          setLabel(mic, on ? "Mute" : "Unmute")
-          this.pushState()
-        } catch (_e) {
-          this.status("Could not use the microphone.")
-        }
-      }
+export const MeetingRinger = {
+  mounted() {
+    this.audio = null
+    this.timer = null
+    this.stopTimer = null
+    this.banner = null
+    this.code = null
 
-      if (screen) {
-        if (!allowScreen) return
-        try {
-          const on = !room.localParticipant.isScreenShareEnabled
-          await room.localParticipant.setScreenShareEnabled(on)
-          setLabel(screen, on ? "Stop sharing" : "Share screen")
-          this.pushState()
-        } catch (_e) {
-          this.status("Screen share was cancelled.")
-        }
-      }
-
-      if (cam) {
-        if (!allowVideo) return
-        try {
-          const on = !room.localParticipant.isCameraEnabled
-          await room.localParticipant.setCameraEnabled(on)
-          setLabel(cam, on ? "Camera off" : "Camera on")
-          this.pushState()
-        } catch (_e) {
-          this.status("Could not use the camera.")
-        }
-      }
-
-      if (leave) {
-        try { room.disconnect() } catch (_e) {}
-        this.status("You left audio.")
-        this.pushState()
-      }
+    this.handleEvent("meeting:incoming", (data) => this.ring(data))
+    this.handleEvent("meeting:cancel_ring", () => this.stop())
+    this.handleEvent("meeting:force_end", (data) => {
+      const s = CallManager.session
+      if (s && (!data || !data.code || data.code === s.code)) CallManager.disconnect()
     })
+
+    this.onNav = () => {
+      if (!this.code) return
+      if (location.pathname === "/m/" + this.code) this.stop()
+      if (CallManager.session && CallManager.session.code === this.code) this.stop()
+    }
+    window.addEventListener("phx:page-loading-stop", this.onNav)
   },
 
-  pushState() {
-    const lp = this.room && this.room.localParticipant
-    if (!lp) return
+  ring(data) {
+    if (!data || data.code == null) return
+    if (CallManager.session && CallManager.session.code === data.code) return
+    if (location.pathname === "/m/" + data.code) return
 
-    this.pushEvent("media-state", {
-      muted: !lp.isMicrophoneEnabled,
-      screensharing: !!lp.isScreenShareEnabled
-    })
+    this.stop()
+    this.code = data.code
+    this.showBanner(data)
+    this.startTone()
+    this.stopTimer = setTimeout(() => this.stop(), 30000)
+  },
+
+  showBanner(data) {
+    const el = document.createElement("div")
+    el.className = "ring-banner"
+    el.setAttribute("role", "alert")
+
+    const head = document.createElement("div")
+    head.className = "ring-head"
+    const pulse = document.createElement("span")
+    pulse.className = "ring-pulse"
+    const title = document.createElement("span")
+    title.textContent = "Incoming meeting"
+    head.append(pulse, title)
+
+    const sub = document.createElement("div")
+    sub.className = "ring-sub"
+    sub.textContent =
+      (data.actor || "A member") +
+      " started “" + (data.title || "a meeting") + "”" +
+      (data.space ? " in " + data.space : "") + "."
+
+    const actions = document.createElement("div")
+    actions.className = "ring-actions"
+
+    const dismiss = document.createElement("button")
+    dismiss.type = "button"
+    dismiss.className = "btn btn-ghost"
+    dismiss.textContent = "Dismiss"
+    dismiss.addEventListener("click", () => this.stop())
+
+    const join = document.createElement("a")
+    join.className = "btn btn-primary"
+    join.href = "/m/" + encodeURIComponent(data.code)
+    join.textContent = "Join"
+    join.addEventListener("click", (ev) => { ev.preventDefault(); this.stop(); navigateTo("/m/" + encodeURIComponent(data.code)) })
+
+    actions.append(dismiss, join)
+    el.append(head, sub, actions)
+    document.body.appendChild(el)
+    this.banner = el
+  },
+
+  startTone() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext
+      if (!Ctx) return
+
+      const ctx = new Ctx()
+      this.audio = ctx
+      if (ctx.state === "suspended") ctx.resume().catch(() => {})
+
+      const burst = (start) => {
+        [0, 0.42].forEach((offset) => {
+          const t0 = start + offset
+          const gain = ctx.createGain()
+          gain.gain.setValueAtTime(0.0001, t0)
+          gain.gain.exponentialRampToValueAtTime(0.18, t0 + 0.03)
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32)
+          gain.connect(ctx.destination)
+
+          const osc = ctx.createOscillator()
+          osc.type = "sine"
+          osc.frequency.value = 660
+          osc.connect(gain)
+          osc.start(t0)
+          osc.stop(t0 + 0.36)
+
+          const osc2 = ctx.createOscillator()
+          osc2.type = "sine"
+          osc2.frequency.value = 880
+          osc2.connect(gain)
+          osc2.start(t0)
+          osc2.stop(t0 + 0.36)
+        })
+      }
+
+      const ringOnce = () => {
+        if (!this.audio) return
+        burst(ctx.currentTime + 0.05)
+      }
+
+      ringOnce()
+      this.timer = setInterval(ringOnce, 3200)
+    } catch (_e) {}
+  },
+
+  stopTone() {
+    if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = null
+    }
+    if (this.audio) {
+      try { this.audio.close() } catch (_e) {}
+      this.audio = null
+    }
+    if (this.stopTimer) {
+      clearTimeout(this.stopTimer)
+      this.stopTimer = null
+    }
+  },
+
+  stop() {
+    this.stopTone()
+    if (this.banner) {
+      this.banner.remove()
+      this.banner = null
+    }
+    this.code = null
   },
 
   destroyed() {
-    try { if (this.room) this.room.disconnect() } catch (_e) {}
-  }
+    window.removeEventListener("phx:page-loading-stop", this.onNav)
+    this.stop()
+  },
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("phx:page-loading-stop", () => {
+    if (CallManager.session) CallManager.renderDock()
+  })
+  // Rejoin a call that was running before a full page reload or a
+  // cross-live_session navigation.
+  setTimeout(() => CallManager.restore(), 0)
 }

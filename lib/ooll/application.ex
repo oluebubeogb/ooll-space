@@ -13,6 +13,8 @@ defmodule Ooll.Application do
       {DNSCluster, query: Application.get_env(:ooll, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Ooll.PubSub},
       OollWeb.Presence,
+      {Registry, keys: :unique, name: Ooll.MeetingParticipants},
+      {DynamicSupervisor, strategy: :one_for_one, name: Ooll.MeetingParticipantsSupervisor},
       {Ooll.RateLimit, clean_period: :timer.minutes(5)},
       {Oban, Application.fetch_env!(:ooll, Oban)},
       {Task, &Ooll.Application.bootstrap/0},

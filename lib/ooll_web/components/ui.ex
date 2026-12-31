@@ -593,6 +593,7 @@ defmodule OollWeb.UI do
   attr :url, :string, required: true
   attr :title, :string, default: ""
   attr :class, :string, default: "share-row"
+  attr :icons_only, :boolean, default: false
 
   def share_row(assigns) do
     text = URI.encode_www_form(assigns.title <> " " <> assigns.url)
@@ -608,24 +609,45 @@ defmodule OollWeb.UI do
 
     ~H"""
     <div class={@class}>
-      <a class="btn btn-soft" href={@wa} target="_blank" rel="noopener noreferrer"><.ico
-        name="wa"
-        class="icon-14"
-      /> WhatsApp</a>
-      <a class="btn btn-soft" href={@x} target="_blank" rel="noopener noreferrer"><.ico
-        name="x"
-        class="icon-14"
-      /> X</a>
-      <a class="btn btn-soft" href={@li} target="_blank" rel="noopener noreferrer"><.ico
-        name="in"
-        class="icon-14"
-      /> LinkedIn</a>
-      <button type="button" class="btn btn-soft" data-copy={@url}><.ico name="copy" class="icon-14" />
-      <span data-copy-label>Copy link</span></button>
-      <button type="button" class="btn btn-soft only-touch" data-share={@url} data-title={@title}><.ico
-        name="share"
-        class="icon-14"
-      /> More</button>
+      <a
+        class="btn btn-soft"
+        href={@wa}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Share on WhatsApp"
+        title="Share on WhatsApp"
+      ><.ico name="wa" class="icon-14" /><span :if={!@icons_only}>WhatsApp</span></a>
+      <a
+        class="btn btn-soft"
+        href={@x}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Share on X"
+        title="Share on X"
+      ><.ico name="x" class="icon-14" /><span :if={!@icons_only}>X</span></a>
+      <a
+        class="btn btn-soft"
+        href={@li}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Share on LinkedIn"
+        title="Share on LinkedIn"
+      ><.ico name="in" class="icon-14" /><span :if={!@icons_only}>LinkedIn</span></a>
+      <button
+        type="button"
+        class="btn btn-soft"
+        data-copy={@url}
+        aria-label="Copy link"
+        title="Copy link"
+      ><.ico name="copy" class="icon-14" /><span :if={!@icons_only} data-copy-label>Copy link</span></button>
+      <button
+        type="button"
+        class={["btn btn-soft", !@icons_only && "only-touch"]}
+        data-share={@url}
+        data-title={@title}
+        aria-label="More share options"
+        title="More"
+      ><.ico name="share" class="icon-14" /><span :if={!@icons_only}>More</span></button>
     </div>
     """
   end

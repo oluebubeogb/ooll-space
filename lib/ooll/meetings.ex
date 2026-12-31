@@ -43,6 +43,35 @@ defmodule Ooll.Meetings do
 
   def topic(meeting_id), do: "meeting:#{meeting_id}"
   def presence_topic(meeting_id), do: "presence:meeting:#{meeting_id}"
+  def user_topic(user_id), do: "meetings:user:#{user_id}"
+
+  @doc "Tells Space members that a meeting just went live, so their page can ring."
+  def ring_members(%Meeting{} = meeting, actor_id \\ nil) do
+    if enabled?() do
+      space = space_of(meeting)
+      actor = actor_id && Repo.get(User, actor_id)
+
+      data = %{
+        "code" => meeting.code,
+        "title" => meeting.title,
+        "space" => space && space.name,
+        "space_slug" => space && space.slug,
+        "actor" => (actor && (actor.name || actor.username)) || "A member"
+      }
+
+      Repo.all(
+        from m in SpaceMember,
+          where: m.space_id == ^meeting.space_id and m.status == "active",
+          select: m.user_id
+      )
+      |> Enum.reject(&(&1 == actor_id))
+      |> Enum.each(fn uid ->
+        Phoenix.PubSub.broadcast(Ooll.PubSub, user_topic(uid), {:incoming_meeting, data})
+      end)
+    end
+
+    :ok
+  end
 
   ## Settings and permissions ------------------------------------------------
 
@@ -224,6 +253,7 @@ defmodule Ooll.Meetings do
             meeting = get!(meeting.id)
             log_event(meeting, user, "started")
             broadcast(meeting, {:meeting_started, meeting})
+            ring_members(meeting, user.id)
             notify_members(meeting, "meeting_started", user, meeting_data(meeting, space))
             {:ok, meeting}
 
@@ -334,6 +364,7 @@ defmodule Ooll.Meetings do
         updated = get!(updated.id)
         log_event(updated, user, "started")
         broadcast(updated, {:meeting_started, updated})
+        ring_members(updated, user.id)
         notify_members(updated, "meeting_started", user, meeting_data(updated, space))
         {:ok, updated}
     end
@@ -359,6 +390,7 @@ defmodule Ooll.Meetings do
         updated = get!(updated.id)
         log_event(updated, updated.creator, "auto_started")
         broadcast(updated, {:meeting_started, updated})
+        ring_members(updated, nil)
         notify_members(updated, "meeting_started", updated.creator, meeting_data(updated, updated.space))
         :ok
       else
@@ -390,6 +422,8 @@ defmodule Ooll.Meetings do
       updated = get!(updated.id)
       log_event(updated, user, "ended")
       broadcast(updated, {:meeting_ended, updated})
+      Ooll.Meetings.Participant.leave_all(updated.id)
+      tell_members_call_ended(updated)
       {:ok, updated}
     else
       {:error, :forbidden}
@@ -718,6 +752,19 @@ defmodule Ooll.Meetings do
   defp broadcast(%Meeting{id: id, space_id: sid}, event) do
     Phoenix.PubSub.broadcast(Ooll.PubSub, topic(id), event)
     Phoenix.PubSub.broadcast(Ooll.PubSub, Spaces.space_topic(sid), event)
+    :ok
+  end
+
+  defp tell_members_call_ended(%Meeting{code: code, space_id: sid}) do
+    Repo.all(
+      from m in SpaceMember,
+        where: m.space_id == ^sid and m.status == "active",
+        select: m.user_id
+    )
+    |> Enum.each(fn uid ->
+      Phoenix.PubSub.broadcast(Ooll.PubSub, user_topic(uid), {:meeting_call_ended, code})
+    end)
+
     :ok
   end
 

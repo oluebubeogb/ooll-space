@@ -31,7 +31,6 @@ defmodule OollWeb.SpaceLive.Show do
        new_channel: false,
        edit_pin: false,
        schedule_meeting: false,
-       meeting_settings_open: false,
        past_meetings: [],
        live_meeting: nil,
        live_space_ids: MapSet.new()
@@ -328,27 +327,6 @@ defmodule OollWeb.SpaceLive.Show do
     end
   end
 
-  def handle_event("toggle-meeting-settings", _, socket),
-    do: {:noreply, update(socket, :meeting_settings_open, &(!&1))}
-
-  def handle_event("save-meeting-settings", %{"settings" => attrs}, socket) do
-    user = LiveHooks.current_user(socket)
-
-    case Meetings.update_space_settings(socket.assigns.space, user, attrs) do
-      {:ok, _space} ->
-        space = Spaces.get_space_by_slug(socket.assigns.space.slug) || socket.assigns.space
-
-        {:noreply,
-         socket
-         |> assign(space: space)
-         |> load_membership()
-         |> put_flash(:info, "Meeting settings saved")}
-
-      _ ->
-        {:noreply, put_flash(socket, :error, "Could not save meeting settings.")}
-    end
-  end
-
   def handle_event("pin-to-meeting", %{"id" => id}, socket) do
     user = LiveHooks.current_user(socket)
 
@@ -404,6 +382,18 @@ defmodule OollWeb.SpaceLive.Show do
              :meeting_locked
            ],
       do: {:noreply, reload_meetings(socket)}
+
+  def handle_info({:space_updated, space}, socket) do
+    if space.id == socket.assigns.space.id do
+      {:noreply,
+       socket
+       |> assign(space: space, page_title: space.name)
+       |> assign(:meta, %{title: "#{space.name} · Space on ooll.space", description: space.description})
+       |> load_membership()}
+    else
+      {:noreply, socket}
+    end
+  end
 
   @impl true
   def handle_info({:new_message, msg}, socket) do
@@ -782,196 +772,185 @@ defmodule OollWeb.SpaceLive.Show do
 
       <:rail>
         <section class="card rail-card">
-          <div class="rail-head">
-            <.hlabel icon="info">About</.hlabel><.vb :if={@space.verified} kind="org" />
-          </div>
-          <p class="t-sm fg2">{@space.description}</p>
-          <div class="big-counts" style="margin-top:12px;padding-top:12px">
-            <div class="bc">
-              <div class="n">{num(@space.members_count)}</div><div class="l">Members</div>
+          <details open>
+            <summary class="rail-head">
+              <.hlabel icon="info">About</.hlabel>
+              <span class="row gap6 rail-head-end">
+                <.vb :if={@space.verified} kind="org" />
+                <.link
+                  :if={@admin}
+                  navigate={~p"/s/#{@space.slug}/settings"}
+                  class="btn-icon"
+                  aria-label="Space settings"
+                  title="Space settings"
+                ><.ico name="settings" class="icon-14" /></.link>
+                <span class="rail-toggle"><.ico name="chevdown" class="icon-12" /></span>
+              </span>
+            </summary>
+            <div class="rail-body">
+              <p :if={@space.description not in [nil, ""]} class="t-sm fg2">{@space.description}</p>
+              <p :if={@space.description in [nil, ""]} class="t-xs muted">No description yet.</p>
+              <div class="big-counts" style="margin-top:12px;padding-top:12px">
+                <div class="bc">
+                  <div class="n">{num(@space.members_count)}</div><div class="l">Members</div>
+                </div>
+                <div class="bc">
+                  <div class="n">{MapSet.size(@online)}</div><div class="l">Online</div>
+                </div>
+                <div class="bc">
+                  <div class="n">{num(@space.inputs_shared_count)}</div><div class="l">Inputs shared</div>
+                </div>
+              </div>
+              <div class="mt12">
+                <.share_row
+                  url={"#{base_url()}/s/#{@space.slug}"}
+                  title={@space.name}
+                  class="share-row compact"
+                  icons_only
+                />
+              </div>
+              <button
+                :if={@member && @membership.role != "admin"}
+                type="button"
+                class="btn btn-ghost mt8"
+                style="height:28px"
+                phx-click="leave"
+                data-confirm="Leave this Space?"
+              >Leave Space</button>
             </div>
-            <div class="bc">
-              <div class="n">{MapSet.size(@online)}</div><div class="l">Online</div>
-            </div>
-            <div class="bc">
-              <div class="n">{num(@space.inputs_shared_count)}</div><div class="l">Inputs shared</div>
-            </div>
-          </div>
-          <div class="row gap8 mt12">
-            <.share_row
-              url={"#{base_url()}/s/#{@space.slug}"}
-              title={@space.name}
-              class="share-row compact"
-            />
-          </div>
-          <button
-            :if={@member && @membership.role != "admin"}
-            type="button"
-            class="btn btn-ghost mt8"
-            style="height:28px"
-            phx-click="leave"
-            data-confirm="Leave this Space?"
-          >Leave Space</button>
+          </details>
         </section>
         <section :if={@member && @meetings_enabled} class="card rail-card">
-          <div class="rail-head">
-            <.hlabel icon="video">Meetings</.hlabel>
-          </div>
-          <p :if={@active_meetings == [] && @upcoming_meetings == []} class="t-xs muted">
-            No meetings yet.
-          </p>
-          <div
-            :for={m <- @active_meetings}
-            class="member"
-            style="justify-content:space-between"
-          >
-            <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
-            <span class={"tag #{if m.status == "live", do: "tag-live", else: "tag-open"}"}>{m.status}</span>
-          </div>
-          <div
-            :for={m <- @upcoming_meetings}
-            class="member"
-            style="justify-content:space-between;gap:6px"
-          >
-            <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
-            <span class="row gap6" style="align-items:center">
-              <span class="t-xs muted">{gmt1(m.scheduled_at, "%d %b %H:%M")} GMT+1</span>
-              <button
-                :if={@can_start_meeting}
-                type="button"
-                class="btn btn-ghost"
-                style="height:24px;padding:0 6px"
-                phx-click="cancel-meeting"
-                phx-value-id={m.id}
-                data-confirm="Cancel this meeting?"
-              >Cancel</button>
-            </span>
-          </div>
-          <div :if={@past_meetings != []} class="t-xs muted" style="margin-top:8px">Past</div>
-          <div
-            :for={m <- @past_meetings}
-            class="member"
-            style="justify-content:space-between"
-          >
-            <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
-            <span class="t-xs muted">{m.status}</span>
-          </div>
-          <.link navigate={~p"/s/#{@space.slug}/meetings"} class="t-xs" style="display:inline-block;margin-top:8px">
-            All meetings
-          </.link>
-          <button
-            :if={@admin}
-            type="button"
-            class="btn btn-ghost mt8"
-            style="height:28px"
-            phx-click="toggle-meeting-settings"
-          ><.ico name="settings" class="icon-14" /> Meeting settings</button>
-        </section>
-        <section :if={@admin && @meeting_settings_open} class="card rail-card">
-          <div class="rail-head">
-            <.hlabel icon="settings">Meeting settings</.hlabel>
-          </div>
-          <form phx-submit="save-meeting-settings" class="fgrid" style="gap:8px">
-            <div>
-              <div class="t-xs muted">Roles that can start meetings</div>
-              <label
-                :for={r <- ~w(admin partner moderator member)}
-                class="row gap6 t-sm"
-                style="display:flex"
+          <details open>
+            <summary class="rail-head">
+              <.hlabel icon="video">Meetings</.hlabel>
+              <span class="rail-toggle"><.ico name="chevdown" class="icon-12" /></span>
+            </summary>
+            <div class="rail-body">
+              <p :if={@active_meetings == [] && @upcoming_meetings == []} class="t-xs muted">
+                No meetings yet.
+              </p>
+              <div
+                :for={m <- @active_meetings}
+                class="member"
+                style="justify-content:space-between"
               >
-                <input
-                  type="checkbox"
-                  name="settings[starter_roles][]"
-                  value={r}
-                  checked={r in (@space.meeting_starter_roles || ~w(admin partner moderator))}
-                /> {r}
-              </label>
+                <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
+                <span class={"tag #{if m.status == "live", do: "tag-live", else: "tag-open"}"}>
+                  {m.status}
+                </span>
+              </div>
+              <div
+                :for={m <- @upcoming_meetings}
+                class="member"
+                style="justify-content:space-between;gap:6px"
+              >
+                <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
+                <span class="row gap6" style="align-items:center">
+                  <span class="t-xs muted">
+                    {gmt1(m.scheduled_at, "%d %b %H:%M")} GMT+1
+                  </span>
+                  <button
+                    :if={@can_start_meeting}
+                    type="button"
+                    class="btn btn-ghost"
+                    style="height:24px;padding:0 6px"
+                    phx-click="cancel-meeting"
+                    phx-value-id={m.id}
+                    data-confirm="Cancel this meeting?"
+                  >Cancel</button>
+                </span>
+              </div>
+              <div :if={@past_meetings != []} class="t-xs muted" style="margin-top:8px">Past</div>
+              <div
+                :for={m <- @past_meetings}
+                class="member"
+                style="justify-content:space-between"
+              >
+                <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
+                <span class="t-xs muted">{m.status}</span>
+              </div>
+              <.link
+                navigate={~p"/s/#{@space.slug}/meetings"}
+                class="t-xs"
+                style="display:inline-block;margin-top:8px"
+              >All meetings</.link>
             </div>
-            <div>
-              <label for="meet-mode" class="t-xs muted">Default start mode</label>
-              <select id="meet-mode" name="settings[default_start_mode]" class="select">
-                <option
-                  value="manual"
-                  selected={(@meeting_settings["default_start_mode"]) == "manual"}
-                >Manual, host presses start</option>
-                <option value="auto" selected={(@meeting_settings["default_start_mode"]) == "auto"}>
-                  Auto, starts at the time
-                </option>
-              </select>
-            </div>
-            <label class="row gap6 t-sm" style="display:flex">
-              <input
-                type="checkbox"
-                name="settings[allow_screenshare]"
-                value="true"
-                checked={(@meeting_settings["allow_screenshare"]) != false}
-              /> Allow screen share
-            </label>
-            <div>
-              <label for="meet-max" class="t-xs muted">Max participants</label>
-              <input
-                id="meet-max"
-                type="number"
-                min="2"
-                max="200"
-                name="settings[max_participants]"
-                value={(@meeting_settings["max_participants"])}
-                class="input"
-              />
-            </div>
-            <button class="btn btn-primary" style="height:28px">Save settings</button>
-          </form>
+          </details>
         </section>
         <section :if={@pending != []} class="card rail-card">
-          <div class="rail-head">
-            <.hlabel icon="userplus">Join requests</.hlabel><span class="tag tag-open">{length(
-              @pending
-            )}</span>
-          </div>
-          <div :for={m <- @pending} class="member" style="justify-content:space-between">
-            <div class="row gap8">
-              <.av user={m.user} size="av-sm" /><span class="nm">{m.user.name}</span>
-            </div>
-            <button
-              type="button"
-              class="btn btn-primary"
-              style="height:28px"
-              phx-click="approve"
-              phx-value-id={m.user_id}
-            >Approve</button>
-          </div>
-        </section>
-        <section class="card rail-card">
-          <div class="rail-head">
-            <.hlabel icon="users">Members</.hlabel><span class="mono muted">{MapSet.size(@online)} online</span>
-          </div>
-          <.link
-            :for={m <- Enum.sort_by(@members, &(!MapSet.member?(@online, to_string(&1.user_id))))}
-            navigate={~p"/u/#{m.user.username}"}
-            class="member"
-          >
-            <.av user={m.user} size="av-sm" />
-            <div>
-              <div class="nm">{m.user.name}<.vb kind={user_badge(m.user)} /></div><div class="rl2">
-                {m.role}
+          <details open>
+            <summary class="rail-head">
+              <.hlabel icon="userplus">Join requests</.hlabel>
+              <span class="row gap6 rail-head-end">
+                <span class="tag tag-open">{length(@pending)}</span>
+                <span class="rail-toggle"><.ico name="chevdown" class="icon-12" /></span>
+              </span>
+            </summary>
+            <div class="rail-body">
+              <div :for={m <- @pending} class="member" style="justify-content:space-between">
+                <div class="row gap8">
+                  <.av user={m.user} size="av-sm" /><span class="nm">{m.user.name}</span>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  style="height:28px"
+                  phx-click="approve"
+                  phx-value-id={m.user_id}
+                >Approve</button>
               </div>
             </div>
-            <span class={
-              if MapSet.member?(@online, to_string(m.user_id)), do: "dot-on", else: "dot-off"
-            }></span>
-          </.link>
+          </details>
+        </section>
+        <section class="card rail-card">
+          <details open>
+            <summary class="rail-head">
+              <.hlabel icon="users">Members</.hlabel>
+              <span class="row gap6 rail-head-end">
+                <span class="mono muted">{MapSet.size(@online)} online</span>
+                <span class="rail-toggle"><.ico name="chevdown" class="icon-12" /></span>
+              </span>
+            </summary>
+            <div class="rail-body">
+              <.link
+                :for={
+                  m <-
+                    Enum.sort_by(@members, &(!MapSet.member?(@online, to_string(&1.user_id))))
+                }
+                navigate={~p"/u/#{m.user.username}"}
+                class="member"
+              >
+                <.av user={m.user} size="av-sm" />
+                <div>
+                  <div class="nm">{m.user.name}<.vb kind={user_badge(m.user)} /></div>
+                  <div class="rl2">{m.role}</div>
+                </div>
+                <span class={
+                  if MapSet.member?(@online, to_string(m.user_id)),
+                    do: "dot-on",
+                    else: "dot-off"
+                }></span>
+              </.link>
+            </div>
+          </details>
         </section>
         <section :if={@space.topics != []} class="card rail-card">
-          <div class="rail-head">
-            <.hlabel icon="hash">Topics this week</.hlabel>
-          </div>
-          <div class="taglist" style="gap:4px 0">
-            <.link
-              :for={{t, i} <- Enum.with_index(@space.topics)}
-              class={"tl c-#{Enum.at(~w(terra green teal ochre plum olive), rem(i, 6))}"}
-              navigate={~p"/search?#{[q: t]}"}
-            >{t}</.link>
-          </div>
+          <details open>
+            <summary class="rail-head">
+              <.hlabel icon="hash">Topics this week</.hlabel>
+              <span class="rail-toggle"><.ico name="chevdown" class="icon-12" /></span>
+            </summary>
+            <div class="rail-body">
+              <div class="taglist" style="gap:4px 0">
+                <.link
+                  :for={{t, i} <- Enum.with_index(@space.topics)}
+                  class={"tl c-#{Enum.at(~w(terra green teal ochre plum olive), rem(i, 6))}"}
+                  navigate={~p"/search?#{[q: t]}"}
+                >{t}</.link>
+              </div>
+            </div>
+          </details>
         </section>
       </:rail>
     </Layouts.app>

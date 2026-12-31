@@ -28,6 +28,7 @@ defmodule OollWeb.Layouts do
     assigns = assign(assigns, :user, assigns.current_scope && assigns.current_scope.user)
 
     ~H"""
+    <div id="meeting-ringer" phx-hook="MeetingRinger" hidden></div>
     <.topbar user={@user} nav={@nav} shell={@shell} />
     <%= case @shell do %>
       <% :feed -> %>

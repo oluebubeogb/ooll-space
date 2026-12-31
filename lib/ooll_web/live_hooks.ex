@@ -8,7 +8,7 @@ defmodule OollWeb.LiveHooks do
   """
   import Phoenix.LiveView
   import Phoenix.Component
-  alias Ooll.{Notifications, Messages, Reactions, RateLimit}
+  alias Ooll.{Notifications, Messages, Reactions, RateLimit, Meetings}
 
   def on_mount(:default, _params, _session, socket) do
     user = current_user(socket)
@@ -16,6 +16,7 @@ defmodule OollWeb.LiveHooks do
     if connected?(socket) && user do
       Notifications.subscribe(user.id)
       Phoenix.PubSub.subscribe(Ooll.PubSub, Messages.inbox_topic(user.id))
+      Phoenix.PubSub.subscribe(Ooll.PubSub, Meetings.user_topic(user.id))
     end
 
     socket =
@@ -112,6 +113,14 @@ defmodule OollWeb.LiveHooks do
 
   defp handle_info({kind, _} = _msg, socket) when kind in [:notification, :inbox] do
     pass(assign_nav(socket))
+  end
+
+  defp handle_info({:incoming_meeting, data}, socket) do
+    {:halt, push_event(socket, "meeting:incoming", data)}
+  end
+
+  defp handle_info({:meeting_call_ended, code}, socket) do
+    {:halt, push_event(socket, "meeting:force_end", %{"code" => code})}
   end
 
   defp handle_info(_msg, socket), do: pass(socket)

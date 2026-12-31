@@ -33,6 +33,32 @@ defmodule Ooll.Spaces do
     end)
   end
 
+  @doc "Space admins update the Space profile: name, description, visibility and kind."
+  def update_space(%Space{} = space, %User{} = user, attrs) do
+    if admin?(space, user) do
+      attrs =
+        attrs
+        |> stringify()
+        |> Map.drop(["slug", "id", "owner_id"])
+
+      case space |> Space.changeset(attrs) |> Repo.update() do
+        {:ok, updated} ->
+          updated = Repo.preload(updated, :channels)
+          Phoenix.PubSub.broadcast(Ooll.PubSub, space_topic(updated.id), {:space_updated, updated})
+          {:ok, updated}
+
+        other ->
+          other
+      end
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  defp stringify(nil), do: %{}
+  defp stringify(attrs) when is_map(attrs), do: Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
+  defp stringify(_), do: %{}
+
   def get_space_by_slug(slug) do
     Repo.one(
       from s in Space, where: s.slug == ^slug and is_nil(s.hidden_at), preload: [:channels]

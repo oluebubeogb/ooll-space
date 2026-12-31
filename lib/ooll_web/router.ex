@@ -65,7 +65,10 @@ defmodule OollWeb.Router do
       live "/teams/new", TeamLive.Index, :new
       live "/teams/:slug", TeamLive.Show, :show
       live "/spaces/new", SpaceLive.Index, :new
-      live "/m/:code", MeetingLive, :show
+      # Space settings need a logged-in admin. It lives in the existing
+      # require_authenticated_user live_session so guests go to log in first;
+      # it is above the public /s/:slug/:channel route on purpose.
+      live "/s/:slug/settings", SpaceLive.Settings, :edit
     end
 
     live_session :admin,
@@ -81,6 +84,7 @@ defmodule OollWeb.Router do
       live "/admin/:tab", AdminLive, :tab
     end
 
+    post "/m/:code/leave", MeetingController, :leave
     post "/users/update-password", UserSessionController, :update_password
     get "/developer-valuation/export", DeveloperValuationController, :export
     get "/developer-valuation/export.pdf", DeveloperValuationController, :export_pdf
@@ -123,6 +127,10 @@ defmodule OollWeb.Router do
       live "/discover", DiscoverLive, :index
       live "/search", SearchLive, :index
       live "/spaces", SpaceLive.Index, :index
+      # Meetings live in the :public live_session (MeetingLive redirects guests
+      # to log in itself). This keeps live navigation to Space chats, feed and
+      # profiles in one live_session, so the call audio stays connected.
+      live "/m/:code", MeetingLive, :show
       live "/s/:slug", SpaceLive.Show, :show
       live "/s/:slug/meetings", SpaceLive.Meetings, :index
       live "/s/:slug/:channel", SpaceLive.Show, :show
