@@ -87,9 +87,19 @@ defmodule OollWeb.SpaceLive.Settings do
       <div class="page-mid">
         <div class="row between" style="flex-wrap:wrap;gap:10px">
           <div>
-            <.link navigate={~p"/s/#{@space.slug}"} class="t-xs muted">
-              <.ico name="back" class="icon-12" /> {@space.name}
-            </.link>
+            <div class="row gap8" style="align-items:center;flex-wrap:wrap">
+              <.link
+                navigate={~p"/s/#{@space.slug}"}
+                aria-label="Back to #{@space.name}"
+                class="row"
+                style="align-items:center"
+              >
+                <.ico name="back" class="icon-14" />
+              </.link>
+              <.link navigate={~p"/s/#{@space.slug}"} class="t-sm" style="color:var(--link)">
+                {@space.name}
+              </.link>
+            </div>
             <h1 class="h-label" style="font-size:18px;margin-top:4px">
               <.ico name="settings" class="icon-14" /><span>Space settings</span>
             </h1>
@@ -139,7 +149,6 @@ defmodule OollWeb.SpaceLive.Settings do
                   options={[{"Community", "community"}, {"Team", "team"}]}
                 />
               </div>
-              <p class="help">The Space link stays the same when you change the name.</p>
               <div class="row gap8" style="justify-content:flex-end">
                 <.link navigate={~p"/s/#{@space.slug}"} class="btn btn-ghost">Cancel</.link>
                 <.button variant="primary">Save Space details</.button>
@@ -154,26 +163,42 @@ defmodule OollWeb.SpaceLive.Settings do
             <form id="meeting-settings-form" phx-submit="save-meeting-settings" class="fgrid" style="gap:10px">
               <div>
                 <div class="t-xs muted">Roles that can start meetings</div>
-                <label :for={r <- ~w(admin partner moderator member)} class="row gap6 t-sm" style="display:flex">
-                  <input
-                    type="checkbox"
-                    name="settings[starter_roles][]"
-                    value={r}
-                    checked={r in (@space.meeting_starter_roles || ~w(admin partner moderator))}
-                  /> {r}
-                </label>
+                <div class="chk-row" style="margin-top:6px">
+                  <label :for={r <- ~w(admin partner moderator member)} class="row gap6 t-sm" style="display:flex">
+                    <input
+                      type="checkbox"
+                      name="settings[starter_roles][]"
+                      value={r}
+                      checked={r in (@space.meeting_starter_roles || ~w(admin partner moderator))}
+                    /> {r}
+                  </label>
+                </div>
               </div>
-              <div>
-                <label for="meet-mode" class="t-xs muted">Default start mode</label>
-                <select id="meet-mode" name="settings[default_start_mode]" class="select">
-                  <option
-                    value="manual"
-                    selected={(@meeting_settings["default_start_mode"]) == "manual"}
-                  >Manual, host presses start</option>
-                  <option value="auto" selected={(@meeting_settings["default_start_mode"]) == "auto"}>
-                    Auto, starts at the time
-                  </option>
-                </select>
+              <div class="fgrid two">
+                <div>
+                  <label for="meet-mode" class="t-xs muted">Default start mode</label>
+                  <select id="meet-mode" name="settings[default_start_mode]" class="select">
+                    <option
+                      value="manual"
+                      selected={(@meeting_settings["default_start_mode"]) == "manual"}
+                    >Manual, host presses start</option>
+                    <option value="auto" selected={(@meeting_settings["default_start_mode"]) == "auto"}>
+                      Auto, starts at the time
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label for="meet-max" class="t-xs muted">Max participants</label>
+                  <input
+                    id="meet-max"
+                    type="number"
+                    min="2"
+                    max="200"
+                    name="settings[max_participants]"
+                    value={(@meeting_settings["max_participants"])}
+                    class="input"
+                  />
+                </div>
               </div>
               <label class="row gap6 t-sm" style="display:flex">
                 <input
@@ -183,18 +208,6 @@ defmodule OollWeb.SpaceLive.Settings do
                   checked={(@meeting_settings["allow_screenshare"]) != false}
                 /> Allow screen share
               </label>
-              <div>
-                <label for="meet-max" class="t-xs muted">Max participants</label>
-                <input
-                  id="meet-max"
-                  type="number"
-                  min="2"
-                  max="200"
-                  name="settings[max_participants]"
-                  value={(@meeting_settings["max_participants"])}
-                  class="input"
-                />
-              </div>
               <div class="row gap8" style="justify-content:flex-end">
                 <button class="btn btn-primary">Save meeting settings</button>
               </div>

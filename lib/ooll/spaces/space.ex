@@ -39,13 +39,11 @@ defmodule Ooll.Spaces.Space do
     |> validate_inclusion(:visibility, ~w(public private))
     |> validate_inclusion(:kind, ~w(community team))
     |> then(fn cs ->
-      slug = get_field(cs, :slug)
-
-      put_change(
-        cs,
-        :slug,
-        Ooll.Slug.slugify(if slug in [nil, ""], do: get_field(cs, :name) || "", else: slug)
-      )
+      if get_field(cs, :slug) in [nil, ""] do
+        put_change(cs, :slug, Ooll.ShortId.generate())
+      else
+        cs
+      end
     end)
     |> validate_format(:slug, ~r/^[a-z0-9][a-z0-9-]{1,48}$/)
     |> unique_constraint(:slug)
