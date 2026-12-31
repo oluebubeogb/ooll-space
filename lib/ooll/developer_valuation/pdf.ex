@@ -8,9 +8,9 @@ defmodule Ooll.DeveloperValuation.Pdf do
   @width 595
   @height 842
   @margin 48
-  @line_height 13
+  @line_height 19
   @max_chars 94
-  @lines_per_page 54
+  @lines_per_page 39
 
   @doc "Builds a PDF binary from a structured report map."
   def from_report(report, opts \\ %{}) when is_map(report) do
@@ -66,6 +66,7 @@ defmodule Ooll.DeveloperValuation.Pdf do
 
     section("1. Developer overview", [
       {:text, 10, "Name: #{o["name"] || "not provided"} (@#{o["login"] || "unknown"})"},
+      {:text, 10, "ooll.space: https://ooll.space/u/#{o["login"] || username_text(o)}"},
       {:text, 10, "GitHub: #{o["profile_url"] || "https://github.com/" <> to_string(o["login"] || "")}"},
       {:text, 10, "Role: #{human(report["selected"]["role"])} - seniority class: #{get_in(report, ["seniority_assessment", "classification"]) || "not available"}"},
       {:text, 10, "Overall technical score: #{o["technical_score"] || "not available"}/100 - original work share: #{o["original_work_percent"] || 0}%"},
@@ -97,7 +98,7 @@ defmodule Ooll.DeveloperValuation.Pdf do
       (own["contributions"] || [])
       |> Enum.take(8)
       |> Enum.map(fn c ->
-        {:text, 9, " - [#{c["type"]}] #{c["repo"]} (credit #{c["credit"]}): #{c["evidence"]}"}
+        {:text, 9, " - #{c["repo"]} (credit #{c["credit"]}): #{c["evidence"]}"}
       end)
 
     section(
@@ -252,6 +253,8 @@ defmodule Ooll.DeveloperValuation.Pdf do
       Enum.map(items, fn item -> {:text, 10, "- #{item}"} end)
     end
   end
+
+  defp username_text(o), do: o["login"] || o["username"] || "developer"
 
   defp human(key), do: key |> to_string() |> String.replace("_", " ")
 
