@@ -731,7 +731,7 @@ defmodule OollWeb.SpaceLive.Show do
                   phx-hook="Composer"
                   data-enter-sends
                 >
-                  <div class="box" style="padding:0">
+                  <div class="box">
                     <textarea
                       name="body"
                       rows="1"
