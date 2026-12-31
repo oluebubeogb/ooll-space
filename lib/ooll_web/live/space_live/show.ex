@@ -471,8 +471,10 @@ defmodule OollWeb.SpaceLive.Show do
               <div class="sp-name">
                 {s.name}<.vb :if={s.verified} kind="org" /><span
                   :if={MapSet.member?(@live_space_ids, s.id)}
-                  class="tag tag-live"
-                >live</span><.ico
+                  class="live-phone"
+                  title="Live meeting"
+                  aria-label="Live meeting"
+                ><.ico name="phone" class="icon-12" /></span><.ico
                   :if={s.visibility == "private"}
                   name="lock"
                   class="icon-12"
@@ -529,8 +531,10 @@ defmodule OollWeb.SpaceLive.Show do
           >
             <.ico name="chanhash" class="icon-14" /> {c.name}<span
               :if={Enum.any?(@active_meetings, &(&1.status == "live" && &1.channel_id == c.id))}
-              class="tag tag-live"
-            >live</span><span :if={c.unread > 0} class="unread">{c.unread}</span>
+              class="live-phone"
+              title="Live meeting"
+              aria-label="Live meeting"
+            ><.ico name="phone" class="icon-12" /></span><span :if={c.unread > 0} class="unread">{c.unread}</span>
           </.link>
         </div>
       </:side>

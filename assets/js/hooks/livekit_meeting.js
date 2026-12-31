@@ -492,7 +492,7 @@ const CallManager = {
       video: '<rect x="3.5" y="6.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m15.5 10.5 5-3v9l-5-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
       mic: '<rect x="9" y="3.5" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
       micOff: '<path d="M9 9v1.5a3 3 0 0 0 4.5 2.6M15 10V6.5a3 3 0 0 0-5.6-1.4M5.5 11.5A6.5 6.5 0 0 0 17 16M12 18v3M8.5 21h7M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
-      leave: '<path d="M4 4l16 16M8.5 4.5l2 4-2 2c.6 1.6 1.4 2.4 3 3l2-2 4 2 .2 3.2c-.4.6-1.4 1-2.4 1A13.5 13.5 0 0 1 5.8 8.2c0-1 .4-2 1-2.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+      leave: '<path d="M6.6 3.5 9 3a1 1 0 0 1 1 .8l.9 4a1 1 0 0 1-.5 1.1l-2 1a11 11 0 0 0 5.7 5.7l1-2a1 1 0 0 1 1.1-.5l4 .9a1 1 0 0 1 .8 1l-.5 2.4a2 2 0 0 1-2 1.6A15.5 15.5 0 0 1 5 5.5a2 2 0 0 1 1.6-2Z" fill="currentColor"/>',
     }
 
     const actions = document.createElement("span")

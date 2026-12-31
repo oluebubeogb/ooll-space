@@ -574,6 +574,21 @@ h1, h2, h3, h4 {
 .tag-proto { background: var(--ochre-soft); color: var(--ochre-text); }
 .tag-beta { background: var(--green-soft); color: var(--link); }
 .tag-live { background: var(--green); color: #fff; }
+.live-phone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--green-soft);
+  color: var(--green);
+}
+.live-phone svg, .chan .live-phone svg { width: 10px; height: 10px; color: var(--green); }
+.sp-name .live-phone { margin-left: 4px; }
+.chan .live-phone { margin-left: auto; }
+.chan .live-phone + .unread { margin-left: 4px; }
 .tag-early { background: var(--bg-muted); color: var(--fg-3); border-color: var(--line); }
 .tag-trend { background: var(--terra-soft); color: var(--trend); }
 .tag-open { background: var(--green-soft); color: var(--link); }

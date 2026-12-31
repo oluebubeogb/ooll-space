@@ -437,7 +437,7 @@ defmodule OollWeb.MeetingLive do
               class="btn btn-ghost"
               phx-click="end-meeting"
               data-confirm="End this meeting for everyone?"
-            ><.ico name="phone-off" class="icon-14" /> End meeting</button>
+            ><.ico name="phone" class="icon-14" /> End meeting</button>
             <button
               :if={@can_manage && @meeting.status in ~w(scheduled waiting)}
               type="button"
@@ -554,7 +554,7 @@ defmodule OollWeb.MeetingLive do
                       <.ico name="video" class="icon-14" /> <span>Camera on</span>
                     </button>
                     <button type="button" class="btn btn-ghost" data-lk-leave>
-                      <.ico name="phone-off" class="icon-14" /> <span>Leave audio</span>
+                      <.ico name="phone" class="icon-14" /> <span>Leave audio</span>
                     </button>
                     <button type="button" class="btn btn-ghost" phx-click="raise-hand">
                       Raise / lower hand
