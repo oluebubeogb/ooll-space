@@ -1935,17 +1935,18 @@ html.nav-collapsed .shell-dm { grid-template-columns: 64px 316px minmax(0, 1fr) 
   }
   .profile-action:hover::after,
   .profile-action:focus-visible::after { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
 /* Valuation hub (public /valuation) */
 .val-hub{max-width:1120px}
 .val-hub-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:min(420px,100%)}
 .val-hub-action{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg-elev);box-shadow:var(--shadow);color:var(--fg);transition:border-color .15s,box-shadow .15s,transform .15s}
 .val-hub-action:hover{border-color:color-mix(in srgb,var(--green) 45%,var(--line));box-shadow:var(--shadow-hover);transform:translateY(-1px);text-decoration:none;color:var(--fg)}
-.val-hub-action>svg{color:var(--green);flex-shrink:0}
+.val-hub-action>svg{width:16px;height:16px;color:var(--green);flex-shrink:0}
 .val-hub-action>span{display:flex;flex-direction:column;line-height:1.3;min-width:0}
 .val-hub-hero{margin-top:14px;background:linear-gradient(160deg,color-mix(in srgb,var(--green) 7%,var(--bg-elev)),var(--bg-elev) 55%)}
 .val-hub-form{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
 .val-hub-input{position:relative;flex:1;min-width:240px}
-.val-hub-input>svg{position:absolute;left:14px;top:23px;transform:translateY(-50%);color:var(--fg-3);pointer-events:none;z-index:1}
+.val-hub-input>svg{position:absolute;left:14px;top:23px;transform:translateY(-50%);width:16px;height:16px;color:var(--fg-3);pointer-events:none;z-index:1}
 .val-hub-input .field{margin:0;gap:0}
 .val-hub-input .input{width:100%;height:46px;padding:0 14px 0 40px;font-size:15px;border-radius:12px}
 .val-hub-form .btn{height:46px;padding:0 18px;border-radius:12px;white-space:nowrap}
@@ -1980,5 +1981,4 @@ html.nav-collapsed .shell-dm { grid-template-columns: 64px 316px minmax(0, 1fr) 
 }
 @media (max-width:560px){
   .val-feat-grid{grid-template-columns:1fr}
-}
 }

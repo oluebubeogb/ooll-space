@@ -244,7 +244,7 @@ defmodule OollWeb.ValuationHubLive do
           </div>
           <div class="val-hub-actions">
             <.link navigate={~p"/developer-valuation"} class="val-hub-action" id="hub-my-valuation">
-              <.ico name="chart" class="icon-16" />
+              <.ico name="chart" class="icon" />
               <span>
                 <span class="semi">Developer valuation</span>
                 <span class="t-xs muted">
@@ -253,7 +253,7 @@ defmodule OollWeb.ValuationHubLive do
               </span>
             </.link>
             <.link navigate={~p"/developer-valuation/compare"} class="val-hub-action" id="hub-compare">
-              <.ico name="layers" class="icon-16" />
+              <.ico name="layers" class="icon" />
               <span>
                 <span class="semi">Compare developers</span>
                 <span class="t-xs muted">
@@ -271,7 +271,7 @@ defmodule OollWeb.ValuationHubLive do
           </div>
           <.form for={@form} id="hub-value-form" phx-change="suggest" phx-submit="value" class="val-hub-form">
             <div class="val-hub-input">
-              <.ico name="search" class="icon-16" />
+              <.ico name="search" class="icon" />
               <.input
                 field={@form[:username]}
                 type="text"
