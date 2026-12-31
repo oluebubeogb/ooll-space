@@ -913,7 +913,10 @@ defmodule Ooll.DeveloperValuation.Intel do
   # ---------------------------------------------------------------- helpers
 
   defp combine(pairs) do
-    kept = Enum.filter(pairs, fn {_w, v} -> is_number(v) end)
+    kept =
+      pairs
+      |> Enum.reject(&is_nil/1)
+      |> Enum.filter(fn {_w, v} -> is_number(v) end)
     total = Enum.reduce(kept, 0.0, fn {w, _}, acc -> acc + w end)
 
     if kept == [] or total <= 0 do

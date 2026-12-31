@@ -464,7 +464,7 @@ defmodule OollWeb.MeetingLive do
                   id="meeting-scheduled"
                   phx-hook="LocalTime"
                   datetime={DateTime.to_iso8601(@meeting.scheduled_at)}
-                >{Calendar.strftime(@meeting.scheduled_at, "%d %b %Y %H:%M")} UTC</time>
+                >{gmt1(@meeting.scheduled_at, "%d %b %Y %H:%M")} GMT+1</time>
               </p>
               <p class="t-xs muted mt8">
                 {if @meeting.start_mode == "auto",

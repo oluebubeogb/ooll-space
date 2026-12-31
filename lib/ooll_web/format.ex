@@ -1,6 +1,21 @@
 defmodule OollWeb.Format do
   @moduledoc "Small display helpers: relative times, numbers, initials, colours."
 
+  # The site shows all times in GMT+1 (West Africa Time, no daylight saving).
+  @gmt1_offset_seconds 3600
+  @gmt1_label "GMT+1"
+
+  def gmt1_label, do: @gmt1_label
+
+  @doc "Shift a UTC DateTime or NaiveDateTime to GMT+1."
+  def gmt1(nil), do: nil
+  def gmt1(%DateTime{} = dt), do: DateTime.add(dt, @gmt1_offset_seconds, :second)
+  def gmt1(%NaiveDateTime{} = n), do: n |> DateTime.from_naive!("Etc/UTC") |> gmt1()
+
+  @doc "Format a UTC DateTime or NaiveDateTime in GMT+1."
+  def gmt1(nil, _format), do: ""
+  def gmt1(dt, format), do: dt |> gmt1() |> Calendar.strftime(format)
+
   def ago(nil), do: ""
 
   def ago(%DateTime{} = dt) do

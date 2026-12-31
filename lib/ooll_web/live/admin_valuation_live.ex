@@ -502,7 +502,7 @@ defmodule OollWeb.AdminValuationLive do
                   <td class="t-xs">{Map.get(f.correction_payload || %{}, "message")}</td>
                   <td><span class={status_tag(f.status)}>{f.status}</span></td>
                   <td class="mono t-xs">
-                    {Calendar.strftime(f.inserted_at, "%d %b %Y %H:%M")}
+                    {gmt1(f.inserted_at, "%d %b %Y %H:%M")} GMT+1
                   </td>
                   <td class="row gap6">
                     <button

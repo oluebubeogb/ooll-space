@@ -11,7 +11,7 @@ defmodule OollWeb.CompareLive do
   alias Ooll.DeveloperValuation
   alias Ooll.DeveloperValuation.{Compare, Entitlements, Intel}
 
-  @default_form %{"region" => "worldwide", "currency" => "USD", "usernames" => ""}
+  @default_form %{"region" => "nigeria", "currency" => "NGN", "usernames" => ""}
 
   @impl true
   def mount(params, _session, socket) do
@@ -51,8 +51,8 @@ defmodule OollWeb.CompareLive do
           comparison_id: comparison.id,
           form:
             Map.merge(@default_form, %{
-              "region" => get_in(data, ["params", "region"]) || "worldwide",
-              "currency" => get_in(data, ["params", "currency"]) || "USD",
+              "region" => get_in(data, ["params", "region"]) || "nigeria",
+              "currency" => get_in(data, ["params", "currency"]) || "NGN",
               "usernames" => Enum.join(names, ", ")
             }),
           notes: Compare.notes_for(socket.assigns.user, names)
@@ -383,7 +383,7 @@ defmodule OollWeb.CompareLive do
                 <.link navigate={~p"/developer-valuation/compare/#{c.id}"} class="semi">
                   {Enum.join(c.usernames, ", ")}
                 </.link>
-                <span class="muted"> · {Calendar.strftime(c.inserted_at, "%d %b %Y %H:%M")} UTC</span>
+                <span class="muted"> · {gmt1(c.inserted_at, "%d %b %Y %H:%M")} GMT+1</span>
               </span>
               <button
                 type="button"

@@ -767,7 +767,8 @@ defmodule Ooll.Meetings do
 
     case NaiveDateTime.from_iso8601(value) do
       {:ok, naive} ->
-        {:ok, DateTime.from_naive!(naive, "Etc/UTC")}
+        # Meeting forms use GMT+1 wall-clock time. Store the matching UTC time.
+        {:ok, DateTime.add(DateTime.from_naive!(naive, "Etc/UTC"), -3600, :second)}
 
       _ ->
         case DateTime.from_iso8601(value) do

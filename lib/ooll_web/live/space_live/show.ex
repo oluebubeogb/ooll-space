@@ -311,7 +311,7 @@ defmodule OollWeb.SpaceLive.Show do
        |> reload_meetings()
        |> put_flash(
          :info,
-         "Meeting scheduled for #{Calendar.strftime(meeting.scheduled_at, "%d %b %Y %H:%M")} UTC"
+         "Meeting scheduled for #{gmt1(meeting.scheduled_at, "%d %b %Y %H:%M")} GMT+1"
        )}
     else
       {:error, :rate_limited} ->
@@ -636,7 +636,7 @@ defmodule OollWeb.SpaceLive.Show do
                 />
                 <div class="fgrid two" style="gap:8px">
                   <div>
-                    <label class="t-xs muted" for="meeting-at">Start time (UTC)</label>
+                    <label class="t-xs muted" for="meeting-at">Start time (GMT+1)</label>
                     <input
                       id="meeting-at"
                       type="datetime-local"
@@ -708,7 +708,7 @@ defmodule OollWeb.SpaceLive.Show do
                         id={"t-#{dom_id}"}
                         phx-hook="LocalTime"
                         datetime={DateTime.to_iso8601(m.inserted_at)}
-                      >{Calendar.strftime(m.inserted_at, "%H:%M")}</time>
+                      >{gmt1(m.inserted_at, "%H:%M")}</time>
                     </div>
                     <div :if={m.body != ""} class="m-text">{linkify(m.body)}</div>
                     <.embed :if={m.shared_input} input={m.shared_input} />
@@ -835,7 +835,7 @@ defmodule OollWeb.SpaceLive.Show do
           >
             <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
             <span class="row gap6" style="align-items:center">
-              <span class="t-xs muted">{Calendar.strftime(m.scheduled_at, "%d %b %H:%M")} UTC</span>
+              <span class="t-xs muted">{gmt1(m.scheduled_at, "%d %b %H:%M")} GMT+1</span>
               <button
                 :if={@can_start_meeting}
                 type="button"

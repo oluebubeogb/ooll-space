@@ -16,8 +16,8 @@ defmodule OollWeb.ValuationLive do
   @default_form %{
     "role" => "auto",
     "seniority" => "auto",
-    "region" => "worldwide",
-    "currency" => "USD",
+    "region" => "nigeria",
+    "currency" => "NGN",
     "engagement_type" => "employee",
     "basis" => "gross",
     "years_experience" => "",
@@ -451,7 +451,7 @@ defmodule OollWeb.ValuationLive do
   defp error_message(:empty), do: "Write a short message first."
 
   defp error_message({:rate_limited, %DateTime{} = retry_at}),
-    do: "Refresh limit reached. Try again after #{Calendar.strftime(retry_at, "%d %b %H:%M")} UTC."
+    do: "Refresh limit reached. Try again after #{gmt1(retry_at, "%d %b %H:%M")} GMT+1."
 
   defp error_message(%Ecto.Changeset{}), do: "Enter a valid salary amount and currency."
   defp error_message(_), do: "That did not work. Try again."
@@ -480,7 +480,7 @@ defmodule OollWeb.ValuationLive do
   defp exp_form_values(nil, form) do
     %{
       "amount" => "",
-      "currency" => form["currency"] || "USD",
+      "currency" => form["currency"] || "NGN",
       "period" => "monthly",
       "employment_type" => "employee",
       "work_arrangement" => "any",
@@ -778,10 +778,10 @@ defmodule OollWeb.ValuationLive do
           <div>
             <div class="l">Methodology</div>
             <div class="semi">
-              v{@valuation.methodology_version} · generated {Calendar.strftime(
+              v{@valuation.methodology_version} · generated {gmt1(
                 @valuation.generated_at,
                 "%d %b %Y, %H:%M"
-              )} UTC
+              )} GMT+1
             </div>
           </div>
           <div>

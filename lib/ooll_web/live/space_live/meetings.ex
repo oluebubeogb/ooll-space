@@ -176,7 +176,7 @@ defmodule OollWeb.SpaceLive.Meetings do
               <div style="min-width:0">
                 <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
                 <div class="t-xs muted">
-                  {Calendar.strftime(m.scheduled_at, "%d %b %Y %H:%M")} UTC · {m.start_mode}
+                  {gmt1(m.scheduled_at, "%d %b %Y %H:%M")} GMT+1 · {m.start_mode}
                 </div>
               </div>
               <button
@@ -200,7 +200,7 @@ defmodule OollWeb.SpaceLive.Meetings do
               <div style="min-width:0">
                 <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
                 <div class="t-xs muted">
-                  {Calendar.strftime(m.updated_at, "%d %b %Y %H:%M")} UTC
+                  {gmt1(m.updated_at, "%d %b %Y %H:%M")} GMT+1
                 </div>
               </div>
               <span class="tag tag-early">{m.status}</span>

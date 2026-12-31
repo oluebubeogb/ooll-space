@@ -50,8 +50,8 @@ defmodule Ooll.DeveloperValuation do
     {"Lead / principal", "lead"}
   ]
   @regions [
-    {"Worldwide / remote", "worldwide"},
     {"Nigeria", "nigeria"},
+    {"Worldwide / remote", "worldwide"},
     {"Kenya", "kenya"},
     {"South Africa", "south_africa"},
     {"Ghana", "ghana"},

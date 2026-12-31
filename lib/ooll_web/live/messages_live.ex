@@ -274,7 +274,7 @@ defmodule OollWeb.MessagesLive do
                     id={"t-#{dom_id}"}
                     phx-hook="LocalTime"
                     datetime={DateTime.to_iso8601(m.inserted_at)}
-                  >{Calendar.strftime(m.inserted_at, "%H:%M")}</time>
+                  >{gmt1(m.inserted_at, "%H:%M")}</time>
                 </div>
               </div>
             </div>

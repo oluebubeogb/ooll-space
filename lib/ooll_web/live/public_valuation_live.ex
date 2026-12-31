@@ -15,8 +15,8 @@ defmodule OollWeb.PublicValuationLive do
   alias OollWeb.{ValuationFullReport, ValuationReport}
 
   @default_form %{
-    "region" => "worldwide",
-    "currency" => "USD"
+    "region" => "nigeria",
+    "currency" => "NGN"
   }
 
   @impl true

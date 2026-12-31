@@ -19,7 +19,7 @@ defmodule OollWeb.ValuationHubLive do
 
   require Logger
 
-  @default_params %{"region" => "worldwide", "currency" => "USD"}
+  @default_params %{"region" => "nigeria", "currency" => "NGN"}
 
   @impl true
   def mount(_params, _session, socket) do
