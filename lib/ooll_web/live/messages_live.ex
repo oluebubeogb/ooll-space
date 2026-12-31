@@ -12,7 +12,14 @@ defmodule OollWeb.MessagesLive do
 
     {:ok,
      socket
-     |> assign(page_title: "Messages", conv: nil, filter: "", other_typing: false)
+     |> assign(
+       page_title: "Messages",
+       conv: nil,
+       filter: "",
+       other_typing: false,
+       new_q: "",
+       new_results: []
+     )
      |> load_convos()}
   end
 
@@ -59,6 +66,8 @@ defmodule OollWeb.MessagesLive do
        more: more,
        oldest: msgs |> List.first() |> then(&(&1 && &1.id)),
        other_typing: false,
+       new_q: "",
+       new_results: [],
        shared: shared(msgs),
        other_stats: other,
        common: common_spaces(me, other),
@@ -120,6 +129,17 @@ defmodule OollWeb.MessagesLive do
   def handle_event("filter", %{"q" => q}, socket),
     do: {:noreply, assign(socket, filter: String.downcase(String.trim(q)))}
 
+  def handle_event("new_search", %{"q" => q}, socket) do
+    {:noreply, assign(socket, new_q: q, new_results: suggest_users(socket, q))}
+  end
+
+  def handle_event("new_submit", %{"q" => q}, socket) do
+    case suggest_users(socket, q) do
+      [u | _] -> {:noreply, push_navigate(socket, to: ~p"/messages/to/#{u.username}")}
+      [] -> {:noreply, assign(socket, new_q: q, new_results: [])}
+    end
+  end
+
   def handle_event("load-older", _, socket) do
     if socket.assigns.more and socket.assigns.oldest do
       {msgs, more} = Messages.list_messages(socket.assigns.conv.id, socket.assigns.oldest)
@@ -162,6 +182,17 @@ defmodule OollWeb.MessagesLive do
   def handle_info({:inbox, _}, socket), do: {:noreply, load_convos(socket)}
   def handle_info(_, socket), do: {:noreply, socket}
 
+  defp suggest_users(socket, q) do
+    me = LiveHooks.current_user(socket)
+    term = q |> to_string() |> String.trim() |> String.trim_leading("@") |> String.trim()
+
+    if String.length(term) < 1 do
+      []
+    else
+      Accounts.search_users(term, 8) |> Enum.reject(&(&1.id == me.id)) |> Enum.take(6)
+    end
+  end
+
   defp visible(convos, ""), do: convos
 
   defp visible(convos, q) do
@@ -189,6 +220,39 @@ defmodule OollWeb.MessagesLive do
         <div class="panel dm-list">
           <div class="rail-head" style="padding:2px 4px 8px">
             <.hlabel icon="message">Messages</.hlabel>
+          </div>
+          <form
+            phx-change="new_search"
+            phx-submit="new_submit"
+            class="search"
+            style="max-width:none;margin:0 0 8px;height:34px"
+            autocomplete="off"
+          >
+            <.ico name="plus" class="icon-14" /><input
+              type="text"
+              name="q"
+              value={@new_q}
+              placeholder="New chat: name or @username"
+              aria-label="Start a new chat"
+              phx-debounce="200"
+              autocomplete="off"
+            />
+          </form>
+          <div :if={@new_q != ""} class="dm-suggest">
+            <.link
+              :for={u <- @new_results}
+              navigate={~p"/messages/to/#{u.username}"}
+              class="dm-suggest-item"
+            >
+              <.av user={u} size="av-sm" />
+              <div style="min-width:0">
+                <div class="semi" style="display:flex;align-items:center;font-size:13px">
+                  {u.name}<.vb kind={user_badge(u)} />
+                </div>
+                <div class="t-xs muted">@{u.username}</div>
+              </div>
+            </.link>
+            <div :if={@new_results == []} class="dm-suggest-empty">No user matches that name.</div>
           </div>
           <form
             phx-change="filter"
@@ -219,7 +283,7 @@ defmodule OollWeb.MessagesLive do
             <span :if={c.unread > 0} class="unread-dot"></span>
           </.link>
           <div :if={@convos == []} class="empty t-sm">
-            No conversations yet. Open someone's profile and press Message.
+            No conversations yet. Type a name above to start a chat.
           </div>
         </div>
       </:side>
@@ -311,7 +375,7 @@ defmodule OollWeb.MessagesLive do
             <.ico name="message" class="icon-18" />
             <p class="semi mt8">Your messages</p>
             <p class="t-sm fg2">
-              Pick a conversation, or message someone from their profile. Paste an ooll.space link to share an input.
+              Pick a conversation, or type a name in New chat to start one. Paste an ooll.space link to share an input.
             </p>
           </div>
         </section>

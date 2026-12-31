@@ -100,25 +100,79 @@ defmodule OollWeb.SearchLive do
 
         <section :if={@results.projects != []} class="search-sec">
           <.hlabel icon="layers">Projects</.hlabel>
-          <.project_card :for={p <- @results.projects} project={p} id={"sp-#{p.id}"} />
+          <div class="gh-list">
+            <.link
+              :for={p <- @results.projects}
+              navigate={~p"/p/#{p.slug}"}
+              class="gh-row"
+              id={"sp-#{p.id}"}
+            >
+              <div class="gh-title-row">
+                <span class="gh-title">{p.title}</span><.vb kind={project_badge(p)} /><span
+                  :if={p.version_tag}
+                  class="tag tag-ver"
+                >{p.version_tag}</span><.stage_tag stage={p.stage} />
+              </div>
+              <p class="gh-desc clamp-2">{p.pitch}</p>
+              <div :if={p.genres != []} class="gh-tags">
+                <.genre_tags genres={p.genres} limit={4} />
+              </div>
+              <div class="gh-meta">
+                <span class="gh-m"><.ico name="user" class="icon-12" /> {p.owner.name}</span>
+                <span class="gh-m">
+                  <.ico name="layers" class="icon-12" /> {num(p.inputs_count)} inputs
+                </span>
+                <span class="gh-m">
+                  <.ico name="message" class="icon-12" /> {num(p.threads_count)} threads
+                </span>
+                <span class="gh-m">{ago(p.inserted_at)}</span>
+              </div>
+            </.link>
+          </div>
         </section>
         <section :if={@results.inputs != []} class="search-sec">
           <.hlabel icon="history">Inputs</.hlabel>
-          <.input_card :for={i <- @results.inputs} input={i} id={"si-#{i.id}"} />
+          <div class="gh-list">
+            <.link
+              :for={i <- @results.inputs}
+              navigate={"/" <> i.short_id}
+              class="gh-row"
+              id={"si-#{i.id}"}
+            >
+              <div class="gh-title-row">
+                <span class="gh-title sm">{i.title}</span>
+              </div>
+              <p :if={i.body != ""} class="gh-desc clamp-2">
+                {Ooll.Markdown.excerpt(i.body, 260)}
+              </p>
+              <div class="gh-meta">
+                <span class="gh-m"><.ico name="layers" class="icon-12" /> {i.project.title}</span>
+                <span class="gh-m"><.ico name="user" class="icon-12" /> {i.author.name}</span>
+                <span class="gh-m mono">{i.short_id}</span>
+                <span class="gh-m">{ago(i.inserted_at)}</span>
+                <span class="gh-m">
+                  <.ico name="message" class="icon-12" /> {num(i.comments_count)} comments
+                </span>
+              </div>
+            </.link>
+          </div>
         </section>
         <section :if={@results.people != []} class="search-sec">
           <.hlabel icon="users">People</.hlabel>
-          <div class="fgrid two">
+          <div class="gh-list">
             <.link
               :for={u <- @results.people}
               navigate={~p"/u/#{u.username}"}
-              class="card"
-              style="padding:14px;display:flex;gap:12px;align-items:center"
+              class="gh-row gh-person"
             >
               <.av user={u} size="av-md" />
-              <div style="min-width:0">
-                <div class="semi">{u.name}<.vb kind={user_badge(u)} /></div><div class="t-xs muted">
-                  @{u.username}{if u.headline, do: " · #{u.headline}"}
+              <div class="grow">
+                <div class="gh-title-row">
+                  <span class="gh-title sm">{u.name}</span><.vb kind={user_badge(u)} />
+                </div>
+                <p :if={u.headline} class="gh-desc clamp-2">{u.headline}</p>
+                <div class="gh-meta">
+                  <span class="gh-m"><.ico name="user" class="icon-12" /> @{u.username}</span>
                 </div>
               </div>
             </.link>
@@ -126,17 +180,20 @@ defmodule OollWeb.SearchLive do
         </section>
         <section :if={@results.profiles != []} class="search-sec">
           <.hlabel icon="users">GitHub profiles</.hlabel>
-          <div class="fgrid two">
+          <div class="gh-list">
             <.link
               :for={p <- @results.profiles}
               navigate={~p"/u/#{p.login}"}
-              class="card"
-              style="padding:14px;display:flex;gap:12px;align-items:center"
+              class="gh-row gh-person"
             >
               <.pj_av name={p.name || p.login} color="c0" class="av av-md" />
-              <div style="min-width:0">
-                <div class="semi">{p.name || p.login}<.vb kind="unclaimed" /></div><div class="t-xs muted">
-                  @{p.login}{if p.bio, do: " · #{p.bio}"}
+              <div class="grow">
+                <div class="gh-title-row">
+                  <span class="gh-title sm">{p.name || p.login}</span><.vb kind="unclaimed" />
+                </div>
+                <p :if={p.bio} class="gh-desc clamp-2">{p.bio}</p>
+                <div class="gh-meta">
+                  <span class="gh-m"><.ico name="user" class="icon-12" /> @{p.login}</span>
                 </div>
               </div>
             </.link>
@@ -144,15 +201,15 @@ defmodule OollWeb.SearchLive do
         </section>
         <section :if={@results.spaces != []} class="search-sec">
           <.hlabel icon="spaces">Spaces</.hlabel>
-          <div class="fgrid two">
-            <.link
-              :for={s <- @results.spaces}
-              navigate={~p"/s/#{s.slug}"}
-              class="card"
-              style="padding:14px"
-            >
-              <div class="semi">{s.name}<.vb :if={s.verified} kind="org" /></div>
-              <div class="t-xs muted">{s.members_count} members</div>
+          <div class="gh-list">
+            <.link :for={s <- @results.spaces} navigate={~p"/s/#{s.slug}"} class="gh-row">
+              <div class="gh-title-row">
+                <span class="gh-title">{s.name}</span><.vb :if={s.verified} kind="org" />
+              </div>
+              <p :if={s.description} class="gh-desc clamp-2">{s.description}</p>
+              <div class="gh-meta">
+                <span class="gh-m"><.ico name="users" class="icon-12" /> {num(s.members_count)} members</span>
+              </div>
             </.link>
           </div>
         </section>

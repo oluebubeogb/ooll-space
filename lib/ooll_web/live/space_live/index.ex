@@ -55,23 +55,23 @@ defmodule OollWeb.SpaceLive.Index do
 
   defp space_card(assigns) do
     ~H"""
-    <.link navigate={~p"/s/#{@space.slug}"} class="card space-card">
-      <.pj_av name={@space.name} color={@space.avatar_color} class="sp-ico" />
-      <div style="min-width:0">
-        <div class="sp-name">
-          {@space.name}<.vb :if={@space.verified} kind="org" /><.ico
-            :if={@space.visibility == "private"}
-            name="lock"
-            class="icon-12"
-          />
-        </div>
-        <div class="sp-sub">
-          {num(@space.members_count)} members · {@space.inputs_shared_count} inputs shared{if @space.kind ==
-                                                                                                "team",
-                                                                                              do:
-                                                                                                " · team"}
-        </div>
-        <p :if={@space.description} class="t-sm fg2 mt4 clamp-2">{@space.description}</p>
+    <.link navigate={~p"/s/#{@space.slug}"} class="gh-row">
+      <div class="gh-title-row">
+        <span class="gh-title">{@space.name}</span>
+        <.vb :if={@space.verified} kind="org" />
+        <.ico :if={@space.visibility == "private"} name="lock" class="icon-12 muted" />
+      </div>
+      <p :if={@space.description} class="gh-desc clamp-2">{@space.description}</p>
+      <div class="gh-meta">
+        <span class="gh-m">
+          <.ico name="users" class="icon-12" /> {num(@space.members_count)} members
+        </span>
+        <span class="gh-m">
+          <.ico name="layers" class="icon-12" /> {@space.inputs_shared_count} inputs shared
+        </span>
+        <span :if={@space.kind == "team"} class="gh-m">
+          <.ico name="users" class="icon-12" /> Team
+        </span>
       </div>
     </.link>
     """
@@ -101,11 +101,11 @@ defmodule OollWeb.SpaceLive.Index do
         </div>
         <section :if={@mine != []} class="search-sec">
           <.hlabel icon="spaces">Your Spaces</.hlabel>
-          <div class="fgrid two"><.space_card :for={s <- @mine} space={s} /></div>
+          <div class="gh-list"><.space_card :for={s <- @mine} space={s} /></div>
         </section>
         <section class="search-sec">
           <.hlabel icon="globe">Public Spaces</.hlabel>
-          <div class="fgrid two"><.space_card :for={s <- @public} space={s} /></div>
+          <div class="gh-list"><.space_card :for={s <- @public} space={s} /></div>
           <p :if={@public == []} class="empty">No public Spaces yet. Start the first one.</p>
         </section>
       </div>
