@@ -235,19 +235,36 @@ defmodule Ooll.DeveloperValuation.Intel do
       Enum.map(originals, fn r ->
         src = Map.get(source, r.full_name, %{})
         docs? = src["docs_only"] == true
+        described? = meaningful_description?(r.description)
+        topics? = (r.topics || []) != []
+
+        credit =
+          cond do
+            docs? -> 0.25
+            described? -> 1.0
+            topics? -> 0.75
+            true -> 0.4
+          end
 
         %{
           "repo" => r.full_name,
           "url" => r.html_url,
           "type" => if(docs?, do: "docs", else: "original"),
-          "credit" => if(docs?, do: 0.25, else: 1.0),
+          "credit" => credit,
           "evidence" =>
-            if(docs?,
-              do: "Documentation-only repository: collaboration credit only.",
-              else:
-                "Original repository" <>
-                  if(present?(r.description), do: ": " <> String.trim(to_string(r.description)), else: ".")
-            )
+            cond do
+              docs? ->
+                "Documentation-only repository: collaboration credit only."
+
+              described? ->
+                "Original repository: " <> String.trim(to_string(r.description))
+
+              topics? ->
+                "Original repository with topics but no meaningful description: reduced credit."
+
+              true ->
+                "Original repository with no meaningful description or topics: low credit."
+            end
         }
       end)
 
@@ -352,6 +369,12 @@ defmodule Ooll.DeveloperValuation.Intel do
     code_originals =
       Enum.count(originals, fn r -> Map.get(source, r.full_name, %{})["docs_only"] != true end)
 
+    described =
+      Enum.count(originals, fn r -> meaningful_description?(r.description) end)
+
+    substantive =
+      Enum.count(originals, fn r -> substantive_repo?(r) end)
+
     checked =
       Enum.count(originals, fn r -> Map.get(source, r.full_name, %{})["available"] == true end)
 
@@ -382,18 +405,23 @@ defmodule Ooll.DeveloperValuation.Intel do
     else
       base =
         combine([
-          {0.35, ratio(code_originals, 6)},
+          {0.2, ratio(code_originals, 6)},
+          {0.2, ratio(described, 4)},
           {0.2, ratio(verified, 4)},
           {0.15, if(checked > 0, do: ratio(verified, checked), else: nil)},
-          {0.2, ratio(pr_n, 5)},
+          {0.15, ratio(pr_n, 5)},
           {0.1, ratio(delta, 2)}
         ]) || 0
 
-      score = min(100, base + if(verified >= 2, do: 8, else: 0) + if(functions_found > 0, do: 4, else: 0))
+      score = min(100, base + if(verified >= 2 and substantive >= 2, do: 8, else: 0) + if(functions_found > 0, do: 4, else: 0))
 
       evidence =
         [
           "#{code_originals} original public repositor#{if code_originals == 1, do: "y", else: "ies"} (forks, README and documentation-only work excluded).",
+          if(described > 0,
+            do: "#{described} original repositor#{if described == 1, do: "y", else: "ies"} have a meaningful description.",
+            else: nil
+          ),
           if(verified > 0,
             do: "Source files verified in #{verified} original repositor#{if verified == 1, do: "y", else: "ies"}.",
             else: nil
@@ -424,6 +452,10 @@ defmodule Ooll.DeveloperValuation.Intel do
 
   defp score_domain(key, originals, source, _context, live?, extra_pairs \\ []) do
     sig = Map.fetch!(@signals, key)
+
+    # A repository without a meaningful description or topics shows no
+    # documented domain evidence. Bare repository names do not count.
+    originals = Enum.filter(originals, &substantive_repo?/1)
 
     acc =
       Enum.reduce(originals, %{lang: [], topic: [], keyword: [], path: [], checked: 0, paths: []}, fn r, acc ->
@@ -565,7 +597,7 @@ defmodule Ooll.DeveloperValuation.Intel do
           {0.1, ratio(pr_n, 3)}
         ]) || 0
 
-      score = min(100, base + min(Enum.count([recent > 0, documented > 0, releases > 0, commits >= 10, pr_n > 0], & &1) * 4, 12))
+      score = min(100, base + min(Enum.count([recent > 0, documented > 0, releases > 0, commits >= 30, pr_n > 0], & &1) * 4, 12))
       # Expose merged PR credit even when no repositories exist.
       score = if n == 0 and pr_n > 0, do: max(score, 30), else: score
 
@@ -627,12 +659,17 @@ defmodule Ooll.DeveloperValuation.Intel do
 
   defp technical_score(comps) do
     scored = Enum.filter(comps, fn c -> is_integer(c["score"]) and is_number(c["weight"]) end)
-    weight_sum = Enum.reduce(scored, 0.0, fn c, acc -> acc + c["weight"] end)
+    weighted = Enum.filter(comps, fn c -> is_number(c["weight"]) end)
+    weight_sum = Enum.reduce(weighted, 0.0, fn c, acc -> acc + c["weight"] end)
 
     if scored == [] or weight_sum <= 0 do
       nil
     else
-      value = Enum.reduce(scored, 0.0, fn c, acc -> acc + c["weight"] * c["score"] end) / weight_sum
+      # Missing evidence counts as zero. It is never renormalised so that a
+      # small scored part fills the whole score.
+      value =
+        Enum.reduce(scored, 0.0, fn c, acc -> acc + c["weight"] * c["score"] end) / weight_sum
+
       round(min(max(value, 0.0), 100.0))
     end
   end
@@ -973,17 +1010,18 @@ defmodule Ooll.DeveloperValuation.Intel do
 
   defp recent?(_, _, _), do: false
 
-  defp present?(nil), do: false
-  defp present?(""), do: false
-  defp present?(s) when is_binary(s), do: String.trim(s) != ""
-  defp present?(_), do: false
-
   defp meaningful_description?(desc) when is_binary(desc) do
     text = String.trim(desc)
     String.length(text) >= 20 and length(String.split(text, ~r/\s+/, trim: true)) >= 3
   end
 
   defp meaningful_description?(_), do: false
+
+  # A repository counts as documented work when it has a meaningful description
+  # or at least one topic.
+  defp substantive_repo?(r) do
+    meaningful_description?(r.description) or (r.topics || []) != []
+  end
 
   defp total_commits(activities) when is_list(activities) do
     Enum.reduce(activities, 0, fn
