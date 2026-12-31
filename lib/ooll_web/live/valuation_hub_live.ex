@@ -73,7 +73,7 @@ defmodule OollWeb.ValuationHubLive do
       true ->
         socket = assign(socket, form: form, suggestions: [], error: nil)
 
-        case safe_preview(username) do
+        case safe_preview_stored_or_live(username) do
           {:ok, %{valuation: valuation, report: report}} ->
             auto_import(username)
             assign(socket, result: build_result(username, valuation, report))
@@ -95,6 +95,30 @@ defmodule OollWeb.ValuationHubLive do
       kind, reason ->
         Logger.error("Valuation hub preview failed: #{inspect({kind, reason})}")
         {:error, :calculate_failed}
+    end
+  end
+
+  # Prefer a stored (and synced) profile when one exists, so a username that
+  # was valued before shows the same evidence as the logged-in valuation. It
+  # still fetches live data and merges it with the stored rows. Fall back to a
+  # pure live fetch for usernames that have not been imported yet.
+  defp safe_preview_stored_or_live(username) do
+    case stored_profile(username) do
+      %Profile{} = profile ->
+        try do
+          DeveloperValuation.preview(profile, @default_params)
+        rescue
+          error ->
+            Logger.error("Valuation hub preview failed: " <> Exception.format(:error, error, __STACKTRACE__))
+            safe_preview(username)
+        catch
+          kind, reason ->
+            Logger.error("Valuation hub preview failed: #{inspect({kind, reason})}")
+            safe_preview(username)
+        end
+
+      _ ->
+        safe_preview(username)
     end
   end
 
