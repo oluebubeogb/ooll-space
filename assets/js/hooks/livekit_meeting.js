@@ -440,6 +440,21 @@ const CallManager = {
     if (session.dockEl) session.dockEl.remove()
   },
 
+  createAction(tag, label, icon, onclick, href) {
+    const el = document.createElement(tag)
+    el.className = "btn-icon call-action"
+    el.setAttribute("aria-label", label)
+    el.setAttribute("data-tip", label)
+    el.innerHTML =
+      '<svg class="icon-16" viewBox="0 0 24 24" aria-hidden="true">' + icon + "</svg>"
+    if (href) {
+      el.href = href
+      el.addEventListener("click", (ev) => { ev.preventDefault(); navigateTo(href) })
+    }
+    if (onclick) el.addEventListener("click", onclick)
+    return el
+  },
+
   renderDock() {
     const s = this.session
     if (!s || !s.dockEl) return
@@ -448,7 +463,18 @@ const CallManager = {
     s.dockEl.hidden = onMeetingPage
     if (onMeetingPage) return
 
+    // On a Space page the dock sits at the top of the right sidebar so it
+    // pushes the cards below it down instead of covering the page.
+    const slot = document.getElementById("call-dock-slot")
     const dock = s.dockEl
+    if (slot) {
+      if (dock.parentNode !== slot) slot.appendChild(dock)
+      dock.className = "call-dock call-dock-rail"
+    } else {
+      if (dock.parentNode !== document.body) document.body.appendChild(dock)
+      dock.className = "call-dock"
+    }
+
     dock.textContent = ""
 
     const stateEl = document.createElement("span")
@@ -461,37 +487,38 @@ const CallManager = {
     title.title = s.meta.title + (s.meta.space ? " · " + s.meta.space : "")
     stateEl.append(dot, title)
 
+    const icons = {
+      chat: '<path d="M5 16.5 3.5 20l4-1.4A8.5 8.5 0 1 0 5 16.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+      video: '<rect x="3.5" y="6.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m15.5 10.5 5-3v9l-5-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+      mic: '<rect x="9" y="3.5" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+      micOff: '<path d="M9 9v1.5a3 3 0 0 0 4.5 2.6M15 10V6.5a3 3 0 0 0-5.6-1.4M5.5 11.5A6.5 6.5 0 0 0 17 16M12 18v3M8.5 21h7M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+      leave: '<path d="M4 4l16 16M8.5 4.5l2 4-2 2c.6 1.6 1.4 2.4 3 3l2-2 4 2 .2 3.2c-.4.6-1.4 1-2.4 1A13.5 13.5 0 0 1 5.8 8.2c0-1 .4-2 1-2.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    }
+
     const actions = document.createElement("span")
     actions.className = "call-actions"
 
     if (s.meta.chatHref) {
-      const chat = document.createElement("a")
-      chat.className = "btn btn-soft"
-      chat.href = s.meta.chatHref
-      chat.textContent = "Space chat"
-      chat.addEventListener("click", (ev) => { ev.preventDefault(); navigateTo(s.meta.chatHref) })
-      actions.appendChild(chat)
+      actions.appendChild(this.createAction("a", "Space chat", icons.chat, null, s.meta.chatHref))
     }
 
-    const open = document.createElement("a")
-    open.className = "btn btn-soft"
-    open.href = "/m/" + encodeURIComponent(s.code)
-    open.textContent = "Open meeting"
-    open.addEventListener("click", (ev) => { ev.preventDefault(); navigateTo("/m/" + encodeURIComponent(s.code)) })
-    actions.appendChild(open)
+    actions.appendChild(
+      this.createAction("a", "Open meeting", icons.video, null, "/m/" + encodeURIComponent(s.code))
+    )
 
-    const mic = document.createElement("button")
-    mic.type = "button"
-    mic.className = "btn btn-soft"
-    mic.textContent = s.muted ? "Unmute" : "Mute"
-    mic.addEventListener("click", () => this.toggleMic())
-    actions.appendChild(mic)
+    actions.appendChild(
+      this.createAction(
+        "button",
+        s.muted ? "Unmute" : "Mute",
+        s.muted ? icons.micOff : icons.mic,
+        () => this.toggleMic()
+      )
+    )
+    if (actions.lastChild) actions.lastChild.type = "button"
 
-    const leave = document.createElement("button")
+    const leave = this.createAction("button", "Leave call", icons.leave, () => this.leave())
     leave.type = "button"
-    leave.className = "btn btn-ghost"
-    leave.textContent = "Leave"
-    leave.addEventListener("click", () => this.leave())
+    leave.classList.add("call-leave")
     actions.appendChild(leave)
 
     dock.append(stateEl, actions)

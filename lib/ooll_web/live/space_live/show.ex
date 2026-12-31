@@ -771,6 +771,7 @@ defmodule OollWeb.SpaceLive.Show do
       <% end %>
 
       <:rail>
+        <div id="call-dock-slot" class="rail-dock-slot"></div>
         <section class="card rail-card">
           <details open>
             <summary class="rail-head">

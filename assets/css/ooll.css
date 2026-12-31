@@ -686,11 +686,69 @@ h1, h2, h3, h4 {
   animation: call-pulse 1.6s ease-out infinite;
 }
 .call-dock .call-title { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.call-dock .btn { height: 30px; padding: 0 10px; font-size: var(--xs); white-space: nowrap; }
-.call-dock .call-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.call-dock .call-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.call-dock .call-action {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.call-dock .call-action svg { width: 16px; height: 16px; }
+.call-dock .call-action:hover { background: var(--bg-elev); color: var(--fg); }
+.call-dock .call-action.call-leave { color: var(--red, #c0392b); }
+.call-dock .call-action::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%) translateY(2px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--fg);
+  color: var(--bg-elev);
+  font-size: var(--xs);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .12s ease, transform .12s ease;
+  z-index: 100;
+}
+.call-dock .call-action:hover::after,
+.call-dock .call-action:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+/* In the Space rail the dock is a normal card, so it pushes cards down. */
+.rail-dock-slot:empty { display: none; }
+.call-dock.call-dock-rail {
+  position: static;
+  transform: none;
+  z-index: auto;
+  width: 100%;
+  max-width: none;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.call-dock.call-dock-rail .call-state { flex: 1 1 100%; }
+.call-dock.call-dock-rail .call-title { max-width: none; flex: 1; }
+.call-dock.call-dock-rail .call-actions { width: 100%; justify-content: flex-end; }
 @media (max-width: 640px) {
   .call-dock { bottom: 72px; gap: 6px; }
   .call-dock .call-title { max-width: 92px; }
+  .call-dock.call-dock-rail .call-title { max-width: none; }
 }
 
 .ring-banner {
