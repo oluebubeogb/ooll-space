@@ -405,7 +405,7 @@ defmodule Ooll.DeveloperValuationTest do
                DeveloperValuation.generate(user, %{"region" => "nigeria", "currency" => "NGN"})
 
       assert v.selected_role == "backend_engineer"
-      assert v.seniority in ~w(junior mid senior staff lead)
+      assert v.seniority in ~w(junior mid strong_mid senior staff lead)
       suggested = v.summary["suggested_roles"]
       assert Enum.any?(suggested, &(&1["role"] == "backend_engineer"))
       assert v.summary["suggested_seniority"] == v.seniority

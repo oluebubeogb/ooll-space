@@ -754,7 +754,7 @@ defmodule Ooll.DeveloperValuation.Intel do
         [
           {"Junior", "junior"},
           {"Mid", "mid"},
-          {"Strong Mid", "mid"},
+          {"Strong Mid", "strong_mid"},
           {"Senior", "senior"},
           {"Lead / Principal", "lead"}
         ],

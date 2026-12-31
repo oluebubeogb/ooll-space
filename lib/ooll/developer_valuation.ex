@@ -28,7 +28,7 @@ defmodule Ooll.DeveloperValuation do
     ValuationShare
   }
 
-  @methodology_version "1.7"
+  @methodology_version "1.8"
   @roles [
     {"Software engineer", "software_engineer"},
     {"Frontend engineer", "frontend_engineer"},
@@ -45,6 +45,7 @@ defmodule Ooll.DeveloperValuation do
     {"Intern", "intern"},
     {"Junior", "junior"},
     {"Mid-level", "mid"},
+    {"Strong Mid", "strong_mid"},
     {"Senior", "senior"},
     {"Staff", "staff"},
     {"Lead / principal", "lead"}
@@ -714,7 +715,7 @@ defmodule Ooll.DeveloperValuation do
 
     assessed_seniority =
       case get_in(intel, ["seniority_assessment", "key"]) do
-        key when key in ["intern", "junior", "mid", "senior", "staff", "lead"] -> key
+        key when key in ["intern", "junior", "mid", "strong_mid", "senior", "staff", "lead"] -> key
         _ -> nil
       end
 

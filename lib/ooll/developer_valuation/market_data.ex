@@ -58,6 +58,7 @@ defmodule Ooll.DeveloperValuation.MarketData do
     "intern" => 0.35,
     "junior" => 0.55,
     "mid" => 1.0,
+    "strong_mid" => 1.15,
     "senior" => 1.35,
     "staff" => 1.65,
     "lead" => 1.85
