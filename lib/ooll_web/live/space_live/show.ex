@@ -841,9 +841,13 @@ defmodule OollWeb.SpaceLive.Show do
                 style="justify-content:space-between"
               >
                 <.link navigate={~p"/m/#{m.code}"} class="nm">{m.title}</.link>
-                <span class={"tag #{if m.status == "live", do: "tag-live", else: "tag-open"}"}>
-                  {m.status}
-                </span>
+                <span
+                  :if={m.status == "live"}
+                  class="live-phone"
+                  title="Live meeting"
+                  aria-label="Live meeting"
+                ><.ico name="phone" class="icon-12" /></span>
+                <span :if={m.status != "live"} class="tag tag-open">{m.status}</span>
               </div>
               <div
                 :for={m <- @upcoming_meetings}
