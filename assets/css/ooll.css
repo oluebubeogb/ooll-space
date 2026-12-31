@@ -1573,7 +1573,10 @@ html[data-theme="dark"] {
 .av-xs{width:20px;height:20px;font-size:8px}
 
 /* verification badge */
-.vb{width:15px;height:15px;display:inline-block;vertical-align:-3px;margin-left:4px;flex-shrink:0}
+svg.vb{width:15px;height:15px;display:inline-block;vertical-align:-3px;margin-left:4px;flex-shrink:0;align-self:center}
+/* Keep the badge tight to its name inside flex rows with a gap */
+.h-label > svg.vb, .msg .m-head > svg.vb, .post-head > svg.vb, .gh-title-row > svg.vb, .space-card .sp-name > svg.vb { margin-left:-4px }
+.convo .cn, .member .nm, .sp-name, .rail-link .t { justify-content:flex-start }
 .vb path.b{fill:var(--vb-green)} .vb path.k{fill:none;stroke:var(--vb-check);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .vb.org path.b{fill:var(--ochre)} .vb.org path.k{stroke:#0E1116}
 
