@@ -1763,7 +1763,7 @@ a:hover{text-decoration:underline}
 .msgrow.me{flex-direction:row-reverse}
 .bubble{max-width:68%;padding:9px 13px;border-radius:14px;background:var(--bg-muted);border:1px solid var(--line);font-size:15px;line-height:1.5;color:var(--fg)}
 .bubble.you{border-bottom-left-radius:4px}
-.bubble.me{background:var(--green);border-color:transparent;color:#fff;border-bottom-right-radius:4px}
+.bubble.me{background:var(--green-soft);border-color:var(--line);color:var(--fg);border-bottom-right-radius:4px}
 .bubble .embed{background:var(--bg-elev);color:var(--fg);margin-top:6px}
 .bubble .embed *{color:inherit}
 .bubble .embed .hash,.bubble .embed .plink{color:var(--link)}
