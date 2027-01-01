@@ -390,6 +390,23 @@ const CallManager = {
     } catch (_e) {}
   },
 
+  async unmuteSelf(code) {
+    const s = this.session
+    if (!s || (code && s.code !== code)) return
+    const lp = s.room && s.room.localParticipant
+    if (!lp) return
+
+    try {
+      if (!lp.isMicrophoneEnabled) {
+        await lp.setMicrophoneEnabled(true)
+        s.muted = false
+        s.status = "A host turned your microphone on."
+        this.notify()
+        this.pushState(s)
+      }
+    } catch (_e) {}
+  },
+
   removed(code) {
     const s = this.session
     if (!s || (code && s.code !== code)) return
@@ -703,6 +720,9 @@ export const MeetingRinger = {
     this.handleEvent("meeting:cancel_ring", () => this.stop())
     this.handleEvent("meeting:mute_self", (data) => {
       CallManager.muteSelf(data && data.code)
+    })
+    this.handleEvent("meeting:unmute_self", (data) => {
+      CallManager.unmuteSelf(data && data.code)
     })
     this.handleEvent("meeting:removed", (data) => {
       CallManager.removed(data && data.code)

@@ -463,6 +463,13 @@
     color: var(--fg-3); flex-shrink: 0;
   }
   .meet-mic.muted { color: var(--red, #c0392b); }
+  .meet-mic-act {
+    width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px;
+    background: none; cursor: pointer;
+  }
+  .meet-mic-act:hover { color: var(--fg); }
+  .meet-mic-act.muted:hover { color: var(--red, #c0392b); }
+  .meet-mic-act:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .meet-row-acts { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
   .meet-row-act {
     position: relative; width: 24px; height: 24px; padding: 0;

@@ -159,6 +159,10 @@ defmodule OollWeb.LiveHooks do
     {:halt, push_event(socket, "meeting:mute_self", %{"code" => code})}
   end
 
+  defp handle_info({:meeting_unmute_self, code}, socket) do
+    {:halt, push_event(socket, "meeting:unmute_self", %{"code" => code})}
+  end
+
   defp handle_info({:meeting_removed, code}, socket) do
     {:halt, push_event(socket, "meeting:removed", %{"code" => code})}
   end

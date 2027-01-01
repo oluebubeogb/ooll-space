@@ -266,6 +266,16 @@ defmodule OollWeb.MeetingLive do
     end
   end
 
+  def handle_event("unmute-participant", %{"id" => id}, socket) do
+    user = LiveHooks.current_user(socket)
+
+    case user && Meetings.unmute_participant(socket.assigns.meeting, user, id) do
+      :ok -> {:noreply, put_flash(socket, :info, "Microphone unmuted")}
+      {:error, reason} -> {:noreply, put_flash(socket, :error, error_text(reason))}
+      nil -> {:noreply, socket}
+    end
+  end
+
   def handle_event("eject-participant", %{"id" => id}, socket) do
     user = LiveHooks.current_user(socket)
 
@@ -648,7 +658,7 @@ defmodule OollWeb.MeetingLive do
                     data-lk-leave
                     aria-label="Leave audio"
                     data-tip="Leave audio"
-                  ><.ico name="phone-off" class="icon-16" /></button>
+                  ><.ico name="phone" class="icon-16" /></button>
                 <% end %>
                 <button
                   :if={@can_manage && @meeting.status == "live"}
@@ -787,7 +797,19 @@ defmodule OollWeb.MeetingLive do
                     <span :if={p.hand} class="tag tag-open">hand up</span>
                     <span class="meet-spacer"></span>
                     <.ico :if={p.speaking} name="wave" class="icon-14 meet-wave" />
+                    <button
+                      :if={@can_manage && to_string(@member_id) != p.id}
+                      type="button"
+                      class={["meet-mic", "meet-mic-act", p.muted && "muted"]}
+                      aria-label={(if p.muted, do: "Unmute ", else: "Mute ") <> p.name}
+                      data-tip={if p.muted, do: "Unmute", else: "Mute"}
+                      phx-click={if p.muted, do: "unmute-participant", else: "mute-participant"}
+                      phx-value-id={p.id}
+                    >
+                      <.ico name={if p.muted, do: "mic-off", else: "mic"} class="icon-14" />
+                    </button>
                     <span
+                      :if={!@can_manage || to_string(@member_id) == p.id}
                       class={["meet-mic", p.muted && "muted"]}
                       data-tip={if p.muted, do: "Muted", else: "Mic on"}
                       aria-label={if p.muted, do: "Muted", else: "Mic on"}
@@ -799,15 +821,6 @@ defmodule OollWeb.MeetingLive do
                       class="meet-row-acts"
                     >
                       <button
-                        :if={!p.muted}
-                        type="button"
-                        class="meet-row-act"
-                        aria-label={"Mute " <> p.name}
-                        data-tip="Mute"
-                        phx-click="mute-participant"
-                        phx-value-id={p.id}
-                      ><.ico name="mic-off" class="icon-12" /></button>
-                      <button
                         type="button"
                         class="meet-row-act danger"
                         aria-label={"Remove " <> p.name <> " from the meeting"}
@@ -815,7 +828,7 @@ defmodule OollWeb.MeetingLive do
                         phx-click="eject-participant"
                         phx-value-id={p.id}
                         data-confirm={"Remove " <> p.name <> " from the meeting?"}
-                      ><.ico name="phone-off" class="icon-12" /></button>
+                      ><.ico name="phone" class="icon-12" /></button>
                     </span>
                   </div>
                 <% end %>

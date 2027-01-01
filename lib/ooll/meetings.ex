@@ -529,6 +529,22 @@ defmodule Ooll.Meetings do
     end
   end
 
+  @doc "Manager unmutes one participant's microphone."
+  def unmute_participant(%Meeting{} = meeting, %User{} = user, target_id) do
+    meeting = get!(meeting.id)
+
+    with true <- can_manage_meeting?(meeting, user) || {:error, :forbidden},
+         {:ok, uid} <- participant_id(meeting, target_id) do
+      if uid != user.id do
+        Ooll.Meetings.Participant.update(meeting.id, uid, %{muted: false})
+        Phoenix.PubSub.broadcast(Ooll.PubSub, user_topic(uid), {:meeting_unmute_self, meeting.code})
+        log_event(meeting, user, "unmuted_participant", %{"user_id" => uid})
+      end
+
+      :ok
+    end
+  end
+
   @doc "Manager removes one participant from the meeting."
   def eject_participant(%Meeting{} = meeting, %User{} = user, target_id) do
     meeting = get!(meeting.id)
