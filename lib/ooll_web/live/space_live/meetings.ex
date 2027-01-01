@@ -104,9 +104,19 @@ defmodule OollWeb.SpaceLive.Meetings do
       <div class="page-mid">
         <div class="row between" style="flex-wrap:wrap;gap:10px">
           <div>
-            <.link navigate={~p"/s/#{@space.slug}"} class="t-xs muted">
-              <.ico name="back" class="icon-12" /> {@space.name}
-            </.link>
+            <div class="row gap8" style="align-items:center;flex-wrap:wrap">
+              <.link
+                navigate={~p"/s/#{@space.slug}"}
+                aria-label="Back to #{@space.name}"
+                class="row"
+                style="align-items:center"
+              >
+                <.ico name="back" class="icon-14" />
+              </.link>
+              <.link navigate={~p"/s/#{@space.slug}"} class="t-sm" style="color:var(--link)">
+                {@space.name}
+              </.link>
+            </div>
             <h1 class="h-label" style="font-size:18px;margin-top:4px">
               <.ico name="video" class="icon-14" /><span>Meetings</span>
             </h1>
