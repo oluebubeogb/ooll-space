@@ -27,7 +27,7 @@ defmodule OollWeb.CoreComponents do
       id={@id}
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
-      class={["toast fade-in", @kind == :info && "info", @kind == :error && "error"]}
+      class={["toast fade-in", @kind == :info && "info", @kind == :error && "error", @inline && "inline"]}
       {@rest}
     >
       <.ico :if={@kind == :info} name="check" class="icon-14" />

@@ -151,6 +151,10 @@
   .toast { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--bg-elev); border: 1px solid var(--line); box-shadow: var(--shadow-hover); font-size: var(--sm); cursor: pointer; }
   .toast.info { border-left: 3px solid var(--green); }
   .toast.error { border-left: 3px solid var(--terra); }
+  .toast > svg, .toast > .btn-icon { flex-shrink: 0; }
+  .toast.inline { align-items: center; gap: 8px; }
+  .toast.inline p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast.inline .btn-icon { width: 22px; height: 22px; }
 
   .empty { padding: 32px 20px; text-align: center; color: var(--fg-3); font-size: var(--sm); }
   .empty .h-label { justify-content: center; margin-bottom: 6px; }
