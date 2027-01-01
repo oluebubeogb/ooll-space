@@ -33,6 +33,8 @@ defmodule OollWeb.ValuationHubLive do
        suggestions: [],
        result: nil,
        error: nil,
+       loading: false,
+       loading_username: nil,
        featured: featured_cards()
      )}
   end
@@ -49,39 +51,100 @@ defmodule OollWeb.ValuationHubLive do
      )}
   end
 
+  def handle_event("pick", _params, %{assigns: %{loading: true}} = socket) do
+    {:noreply, socket}
+  end
+
   def handle_event("pick", %{"u" => username}, socket) do
-    {:noreply, run_value(socket, username)}
+    {:noreply, start_value(socket, username)}
+  end
+
+  def handle_event("value", _params, %{assigns: %{loading: true}} = socket) do
+    {:noreply, socket}
   end
 
   def handle_event("value", %{"valuation" => %{"username" => raw}}, socket) do
-    {:noreply, run_value(socket, raw)}
+    {:noreply, start_value(socket, raw)}
   end
 
   # ---------------------------------------------------------------- valuation
 
-  defp run_value(socket, raw) do
+  # Set the loading state first, then run the slow valuation in a task so the
+  # page can show it before GitHub responds. This stops repeated clicks.
+  defp start_value(socket, raw) do
     username = normalize_username(raw)
     form = to_form(%{"username" => raw}, as: :valuation)
 
     cond do
       username == "" ->
-        assign(socket, form: form, suggestions: [], result: nil, error: "Enter a GitHub username, @username or profile URL.")
+        assign(socket,
+          form: form,
+          suggestions: [],
+          result: nil,
+          error: "Enter a GitHub username, @username or profile URL."
+        )
 
       not DeveloperValuation.valid_username?(username) ->
-        assign(socket, form: form, suggestions: [], result: nil, error: "That is not a valid GitHub username.")
+        assign(socket,
+          form: form,
+          suggestions: [],
+          result: nil,
+          error: "That is not a valid GitHub username."
+        )
 
       true ->
-        socket = assign(socket, form: form, suggestions: [], error: nil)
-
-        case safe_preview_stored_or_live(username) do
-          {:ok, %{valuation: valuation, report: report}} ->
-            auto_import(username)
-            assign(socket, result: build_result(username, valuation, report))
-
-          {:error, reason} ->
-            assign(socket, result: nil, error: error_message(reason))
-        end
+        socket
+        |> assign(
+          form: form,
+          suggestions: [],
+          error: nil,
+          result: nil,
+          loading: true,
+          loading_username: username
+        )
+        |> start_async(:value, fn -> value_username(username) end)
     end
+  end
+
+  defp value_username(username) do
+    case safe_preview_stored_or_live(username) do
+      {:ok, %{valuation: valuation, report: report}} ->
+        auto_import(username)
+        {:ok, username, valuation, report}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  @impl true
+  def handle_async(:value, {:ok, {:ok, username, valuation, report}}, socket) do
+    {:noreply,
+     assign(socket,
+       result: build_result(username, valuation, report),
+       loading: false,
+       loading_username: nil
+     )}
+  end
+
+  def handle_async(:value, {:ok, {:error, reason}}, socket) do
+    {:noreply,
+     assign(socket,
+       result: nil,
+       error: error_message(reason),
+       loading: false,
+       loading_username: nil
+     )}
+  end
+
+  def handle_async(:value, {:exit, _reason}, socket) do
+    {:noreply,
+     assign(socket,
+       result: nil,
+       error: error_message(:calculate_failed),
+       loading: false,
+       loading_username: nil
+     )}
   end
 
   defp safe_preview(username) do
@@ -289,7 +352,14 @@ defmodule OollWeb.ValuationHubLive do
           <div class="rail-head">
             <.hlabel icon="sparkles">Value a developer</.hlabel>
           </div>
-          <.form for={@form} id="hub-value-form" phx-change="suggest" phx-submit="value" class="val-hub-form">
+          <.form
+            for={@form}
+            id="hub-value-form"
+            phx-change="suggest"
+            phx-submit="value"
+            class="val-hub-form"
+            aria-busy={to_string(@loading)}
+          >
             <div class="val-hub-input">
               <.ico name="search" class="icon" />
               <.input
@@ -301,10 +371,24 @@ defmodule OollWeb.ValuationHubLive do
                 aria-label="GitHub username"
               />
             </div>
-            <button type="submit" class="btn btn-primary">
-              <.ico name="sparkles" class="icon-14" /> Value
+            <button type="submit" class="btn btn-primary" disabled={@loading} id="hub-value-btn">
+              <%= if @loading do %>
+                <span class="spinner"></span> Valuing…
+              <% else %>
+                <.ico name="sparkles" class="icon-14" /> Value
+              <% end %>
             </button>
           </.form>
+
+          <div
+            :if={@loading}
+            class="loader-row val-hub-loading"
+            id="hub-loading"
+            role="status"
+            aria-live="polite"
+          >
+            <span class="spinner"></span>Valuing @{@loading_username}… This can take a few seconds.
+          </div>
 
           <div :if={@suggestions != []} class="val-suggest" id="hub-suggestions" role="listbox">
             <button
@@ -314,6 +398,7 @@ defmodule OollWeb.ValuationHubLive do
               role="option"
               phx-click="pick"
               phx-value-u={s.username}
+              disabled={@loading}
             >
               <.av :if={s.user} user={s.user} size="av-sm" />
               <.pj_av :if={!s.user} name={s.name || s.username} class="av av-sm" />
