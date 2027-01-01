@@ -10,9 +10,41 @@ defmodule OollWeb.LiveHooks do
   import Phoenix.Component
   alias Ooll.{Notifications, Messages, Reactions, RateLimit, Meetings}
 
+  # Pages that need a logged-in user. They live in the :public live_session,
+  # so this hook enforces the same rule as UserAuth.require_authenticated.
+  @authenticated_views [
+    OollWeb.UserLive.Settings,
+    OollWeb.ValuationLive,
+    OollWeb.CompareLive,
+    OollWeb.InputLive.New,
+    OollWeb.ProjectLive.Form,
+    OollWeb.MessagesLive,
+    OollWeb.NotificationsLive,
+    OollWeb.SavedLive,
+    OollWeb.TeamLive.Index,
+    OollWeb.TeamLive.Show,
+    OollWeb.SpaceLive.Settings
+  ]
+
   def on_mount(:default, _params, _session, socket) do
     user = current_user(socket)
 
+    if is_nil(user) && protected_view?(socket) do
+      {:halt,
+       socket
+       |> Phoenix.LiveView.put_flash(:error, "You must log in to access this page.")
+       |> Phoenix.LiveView.redirect(to: "/users/log-in")}
+    else
+      mount_public(socket, user)
+    end
+  end
+
+  defp protected_view?(socket) do
+    socket.view in @authenticated_views ||
+      (socket.view == OollWeb.SpaceLive.Index && socket.assigns[:live_action] == :new)
+  end
+
+  defp mount_public(socket, user) do
     if connected?(socket) && user do
       Notifications.subscribe(user.id)
       Phoenix.PubSub.subscribe(Ooll.PubSub, Messages.inbox_topic(user.id))

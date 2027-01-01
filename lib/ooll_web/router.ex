@@ -45,32 +45,6 @@ defmodule OollWeb.Router do
   scope "/", OollWeb do
     pipe_through [:browser, :require_authenticated_user]
 
-    live_session :require_authenticated_user,
-      on_mount: [{OollWeb.UserAuth, :require_authenticated}, {OollWeb.LiveHooks, :default}] do
-      live "/users/settings", UserLive.Settings, :edit
-      live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
-      live "/developer-valuation", ValuationLive, :index
-      live "/developer-valuation/compare", CompareLive, :index
-      live "/developer-valuation/compare/:id", CompareLive, :show
-
-      live "/new", InputLive.New, :new
-      live "/projects/new", ProjectLive.Form, :new
-      live "/p/:slug/edit", ProjectLive.Form, :edit
-      live "/messages", MessagesLive, :index
-      live "/messages/to/:username", MessagesLive, :start
-      live "/messages/:id", MessagesLive, :show
-      live "/notifications", NotificationsLive, :index
-      live "/saved", SavedLive, :index
-      live "/teams", TeamLive.Index, :index
-      live "/teams/new", TeamLive.Index, :new
-      live "/teams/:slug", TeamLive.Show, :show
-      live "/spaces/new", SpaceLive.Index, :new
-      # Space settings need a logged-in admin. It lives in the existing
-      # require_authenticated_user live_session so guests go to log in first;
-      # it is above the public /s/:slug/:channel route on purpose.
-      live "/s/:slug/settings", SpaceLive.Settings, :edit
-    end
-
     live_session :admin,
       on_mount: [
         {OollWeb.UserAuth, :require_authenticated},
@@ -127,12 +101,36 @@ defmodule OollWeb.Router do
       live "/discover", DiscoverLive, :index
       live "/search", SearchLive, :index
       live "/spaces", SpaceLive.Index, :index
+      # All signed-in app pages also live in the :public live_session.
+      # LiveHooks checks the login (and admin) state for each protected view,
+      # so guests are still sent to log in. Keeping one session means moving
+      # from a meeting to Teams, Saved or Messages does not reload the page,
+      # so the call audio and the call dock stay connected.
+      live "/users/settings", UserLive.Settings, :edit
+      live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
+      live "/developer-valuation", ValuationLive, :index
+      live "/developer-valuation/compare", CompareLive, :index
+      live "/developer-valuation/compare/:id", CompareLive, :show
+      live "/new", InputLive.New, :new
+      live "/projects/new", ProjectLive.Form, :new
+      live "/p/:slug/edit", ProjectLive.Form, :edit
+      live "/messages", MessagesLive, :index
+      live "/messages/to/:username", MessagesLive, :start
+      live "/messages/:id", MessagesLive, :show
+      live "/notifications", NotificationsLive, :index
+      live "/saved", SavedLive, :index
+      live "/teams", TeamLive.Index, :index
+      live "/teams/new", TeamLive.Index, :new
+      live "/teams/:slug", TeamLive.Show, :show
+      live "/spaces/new", SpaceLive.Index, :new
       # Meetings live in the :public live_session (MeetingLive redirects guests
       # to log in itself). This keeps live navigation to Space chats, feed and
       # profiles in one live_session, so the call audio stays connected.
       live "/m/:code", MeetingLive, :show
       live "/s/:slug", SpaceLive.Show, :show
       live "/s/:slug/meetings", SpaceLive.Meetings, :index
+      # Space settings need a logged-in member and stay above /s/:slug/:channel.
+      live "/s/:slug/settings", SpaceLive.Settings, :edit
       live "/s/:slug/:channel", SpaceLive.Show, :show
       live "/p/:slug", ProjectLive.Show, :show
       live "/u/:username", ProfileLive, :show

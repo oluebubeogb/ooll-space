@@ -11,6 +11,15 @@ const csrfToken = () =>
 // move to a page in another LiveView session.
 const CALL_STORE = "ooll:call:v1"
 
+// A full page load (for example another LiveView session or a browser refresh)
+// breaks the audio socket. Keep the saved call so the next page can rejoin it.
+let unloading = false
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeunload", () => { unloading = true })
+  window.addEventListener("pagehide", () => { unloading = true })
+  window.addEventListener("pageshow", () => { unloading = false })
+}
+
 function saveCall(data) {
   try { sessionStorage.setItem(CALL_STORE, JSON.stringify(data)) } catch (_e) {}
 }
@@ -190,6 +199,10 @@ const CallManager = {
     })
 
     room.on(RoomEvent.Disconnected, () => {
+      // Do not clear the saved call while the page is closing; the next
+      // page reads it and reconnects.
+      if (unloading) return
+
       if (this.session === session) {
         session.connected = false
         session.status = "You left the room."
