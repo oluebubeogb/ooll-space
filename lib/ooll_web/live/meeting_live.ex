@@ -60,6 +60,7 @@ defmodule OollWeb.MeetingLive do
          results: [],
          query: "",
          participants: [],
+         hand_up: false,
          chat_href: chat_href(meeting)
        )
        |> assign(
@@ -138,7 +139,9 @@ defmodule OollWeb.MeetingLive do
       end)
       |> Enum.sort_by(& &1.name)
 
-    assign(socket, participants: list)
+    user = LiveHooks.current_user(socket)
+    meta = if user, do: presence_meta(socket, user), else: %{}
+    assign(socket, participants: list, hand_up: Map.get(meta, :hand) == true)
   end
 
   defp presence_meta(socket, user) do
@@ -475,51 +478,129 @@ defmodule OollWeb.MeetingLive do
               <.link navigate={~p"/s/#{@space.slug}"} class="t-sm" style="color:var(--link)">
                 {@space.name}
               </.link>
+              <span :if={@meeting.channel} class="t-xs muted" aria-hidden="true">|</span>
+              <.link
+                :if={@meeting.channel}
+                navigate={@chat_href}
+                class="t-sm row gap4"
+                style="align-items:center;color:var(--fg-2)"
+              >
+                <.ico name="hash" class="icon-12" />{@meeting.channel.name}
+              </.link>
+              <span
+                :if={@meeting.status == "live"}
+                class="live-badge"
+                title="Live"
+                aria-label="Live"
+              >
+                <.ico name="phone" class="icon-12" />
+              </span>
             </div>
-            <h1 class="h-label" style="font-size:18px;margin-top:4px">
-              <.ico name="video" class="icon-14" /><span>{@meeting.title}</span>
-            </h1>
-            <div class="t-xs muted" style="margin-top:2px">
-              <span class={"tag #{status_class(@meeting.status)}"}>{status_label(@meeting.status)}</span>
+            <div class="row between" style="align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap">
+              <h1 class="h-label" style="font-size:18px;min-width:0">
+                <.ico name="video" class="icon-14" /><span class="truncate">{@meeting.title}</span>
+              </h1>
+              <div class="meet-acts">
+                <.link
+                  navigate={@chat_href}
+                  class="meet-act"
+                  aria-label="Space chat"
+                  data-tip="Space chat"
+                >
+                  <.ico name="chat" class="icon-16" />
+                </.link>
+                <button
+                  :if={@can_start && @meeting.status in ~w(scheduled waiting)}
+                  type="button"
+                  class="meet-act"
+                  aria-label="Start now"
+                  data-tip="Start now"
+                  phx-click="start-meeting"
+                ><.ico name="phone" class="icon-16" /></button>
+                <button
+                  :if={@can_manage && @meeting.status in ~w(scheduled waiting)}
+                  type="button"
+                  class="meet-act danger"
+                  aria-label="Cancel meeting"
+                  data-tip="Cancel meeting"
+                  phx-click="cancel-meeting"
+                  data-confirm="Cancel this meeting?"
+                ><.ico name="x" class="icon-16" /></button>
+                <button
+                  :if={@can_manage && @meeting.status in ~w(scheduled waiting live)}
+                  type="button"
+                  class={["meet-act", @meeting.locked && "on"]}
+                  aria-label={if @meeting.locked, do: "Unlock", else: "Lock"}
+                  data-tip={if @meeting.locked, do: "Unlock", else: "Lock"}
+                  phx-click="toggle-lock"
+                ><.ico name="lock" class="icon-16" /></button>
+                <button
+                  :if={@can_manage && @meeting.status == "live"}
+                  type="button"
+                  class="meet-act"
+                  aria-label="Mute all"
+                  data-tip="Mute all"
+                  phx-click="mute-all"
+                ><.ico name="mic-off" class="icon-16" /></button>
+                <%= if @meeting.status == "live" && @token do %>
+                  <button
+                    type="button"
+                    class="meet-act"
+                    data-lk-mic
+                    aria-label="Mute"
+                    data-tip="Mute"
+                  >
+                    <.ico name="mic" class="icon-16 lk-mic-on" />
+                    <.ico name="mic-off" class="icon-16 lk-mic-off" />
+                  </button>
+                  <button
+                    :if={(@meeting.settings["allow_screenshare"]) != false}
+                    type="button"
+                    class="meet-act"
+                    data-lk-screen
+                    aria-label="Share screen"
+                    data-tip="Share screen"
+                  ><.ico name="screen" class="icon-16" /></button>
+                  <button
+                    :if={(@meeting.settings["allow_video"]) == true}
+                    type="button"
+                    class="meet-act"
+                    data-lk-cam
+                    aria-label="Camera on"
+                    data-tip="Camera on"
+                  ><.ico name="video" class="icon-16" /></button>
+                  <button
+                    type="button"
+                    class={["meet-act", @hand_up && "on"]}
+                    phx-click="raise-hand"
+                    aria-label={if @hand_up, do: "Lower hand", else: "Raise hand"}
+                    data-tip={if @hand_up, do: "Lower hand", else: "Raise hand"}
+                  ><.ico name="hand" class="icon-16" /></button>
+                  <button
+                    :if={!@can_manage}
+                    type="button"
+                    class="meet-act danger"
+                    data-lk-leave
+                    aria-label="Leave audio"
+                    data-tip="Leave audio"
+                  ><.ico name="phone-off" class="icon-16" /></button>
+                <% end %>
+                <button
+                  :if={@can_manage && @meeting.status == "live"}
+                  type="button"
+                  class="meet-act danger"
+                  aria-label="End meeting"
+                  data-tip="End meeting"
+                  phx-click="end-meeting"
+                  data-confirm="End this meeting for everyone?"
+                ><.ico name="phone-off" class="icon-16" /></button>
+              </div>
+            </div>
+            <div class="t-xs muted row gap8" style="margin-top:2px;align-items:center;flex-wrap:wrap">
+              <span :if={@meeting.status != "live"} class={"tag #{status_class(@meeting.status)}"}>{status_label(@meeting.status)}</span>
               <span :if={@meeting.locked} class="tag tag-trend">locked</span>
-              <span :if={@meeting.channel}> · {@meeting.channel.name}</span>
-              <span :if={@meeting.description}> · {@meeting.description}</span>
+              <span :if={@meeting.description}>{@meeting.description}</span>
             </div>
-          </div>
-          <div class="row gap8" style="flex-wrap:wrap">
-            <.link navigate={@chat_href} class="btn btn-soft"><.ico name="chat" class="icon-14" /> Space chat</.link>
-            <button
-              :if={@can_start && @meeting.status in ~w(scheduled waiting)}
-              type="button"
-              class="btn btn-primary"
-              phx-click="start-meeting"
-            ><.ico name="mic" class="icon-14" /> Start now</button>
-            <button
-              :if={@can_manage && @meeting.status in ~w(scheduled waiting live)}
-              type="button"
-              class="btn btn-ghost"
-              phx-click="toggle-lock"
-            ><.ico name="lock" class="icon-14" /> {if @meeting.locked, do: "Unlock", else: "Lock"}</button>
-            <button
-              :if={@can_manage && @meeting.status == "live"}
-              type="button"
-              class="btn btn-ghost"
-              phx-click="mute-all"
-            ><.ico name="mic-off" class="icon-14" /> Mute all</button>
-            <button
-              :if={@can_manage && @meeting.status == "live"}
-              type="button"
-              class="btn btn-ghost"
-              phx-click="end-meeting"
-              data-confirm="End this meeting for everyone?"
-            ><.ico name="phone" class="icon-14" /> End meeting</button>
-            <button
-              :if={@can_manage && @meeting.status in ~w(scheduled waiting)}
-              type="button"
-              class="btn btn-ghost"
-              phx-click="cancel-meeting"
-              data-confirm="Cancel this meeting?"
-            >Cancel meeting</button>
           </div>
         </div>
 
@@ -608,33 +689,6 @@ defmodule OollWeb.MeetingLive do
                 >
                   <div id="lk-tiles" class="lk-grid"></div>
                   <div id="lk-status" class="t-xs muted mt8">Connecting…</div>
-                  <div class="row gap8 mt8" style="flex-wrap:wrap">
-                    <button type="button" class="btn btn-soft" data-lk-mic>
-                      <.ico name="mic" class="icon-14" /> <span>Mute</span>
-                    </button>
-                    <button
-                      :if={(@meeting.settings["allow_screenshare"]) != false}
-                      type="button"
-                      class="btn btn-soft"
-                      data-lk-screen
-                    >
-                      <.ico name="screen" class="icon-14" /> <span>Share screen</span>
-                    </button>
-                    <button
-                      :if={(@meeting.settings["allow_video"]) == true}
-                      type="button"
-                      class="btn btn-soft"
-                      data-lk-cam
-                    >
-                      <.ico name="video" class="icon-14" /> <span>Camera on</span>
-                    </button>
-                    <button type="button" class="btn btn-ghost" data-lk-leave>
-                      <.ico name="phone" class="icon-14" /> <span>Leave audio</span>
-                    </button>
-                    <button type="button" class="btn btn-ghost" phx-click="raise-hand">
-                      Raise / lower hand
-                    </button>
-                  </div>
                 </div>
                 <p :if={!@livekit_configured} class="hint">
                   Live media is not set up. Add LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET on the server.

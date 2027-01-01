@@ -448,6 +448,39 @@
   @media (max-width: 900px) {
     .meet-grid { grid-template-columns: minmax(0, 1fr); }
   }
+  /* Meeting header: icon-only actions with labels on hover */
+  .meet-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .meet-act {
+    position: relative; width: 32px; height: 32px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 999px; border: 1px solid var(--line);
+    background: var(--bg-elev); color: var(--fg-2); cursor: pointer;
+  }
+  .meet-act svg { width: 16px; height: 16px; }
+  .meet-act:hover { color: var(--fg); border-color: var(--fg-3); }
+  .meet-act.on { color: var(--green); border-color: var(--green); }
+  .meet-act.danger { color: var(--red, #c0392b); }
+  .meet-act:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .meet-act::after {
+    content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%;
+    transform: translateX(-50%) translateY(-2px); padding: 3px 8px; border-radius: 6px;
+    background: var(--fg); color: var(--bg-elev); font-size: var(--xs); font-weight: 500;
+    white-space: nowrap; pointer-events: none; opacity: 0;
+    transition: opacity .12s ease, transform .12s ease; z-index: 30;
+  }
+  .meet-act:hover::after, .meet-act:focus-visible::after {
+    opacity: 1; transform: translateX(-50%) translateY(0);
+  }
+  .meet-act .lk-mic-off { display: none; }
+  .meet-act.muted .lk-mic-on { display: none; }
+  .meet-act.muted .lk-mic-off { display: block; }
+  .meet-act.muted { color: var(--red, #c0392b); }
+  .live-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 999px;
+    background: var(--green-soft); color: var(--green); flex-shrink: 0;
+  }
+  .live-badge svg { width: 12px; height: 12px; }
   /* Shared Inputs rail: icon-only bordered buttons, stacked to save row width */
   .share-acts { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
   .share-act {

@@ -535,6 +535,7 @@ export const LiveKitMeeting = {
     })
 
     this.onClick = (ev) => {
+      if (!this.el.isConnected) return
       if (ev.target.closest("[data-lk-mic]")) {
         ev.preventDefault()
         CallManager.toggleMic()
@@ -551,7 +552,8 @@ export const LiveKitMeeting = {
       }
     }
 
-    this.el.addEventListener("click", this.onClick)
+    // The call controls sit in the page header, outside this hook element.
+    document.addEventListener("click", this.onClick)
     this.bind()
   },
 
@@ -567,7 +569,7 @@ export const LiveKitMeeting = {
   },
 
   destroyed() {
-    if (this.onClick) this.el.removeEventListener("click", this.onClick)
+    if (this.onClick) document.removeEventListener("click", this.onClick)
     CallManager.removeListener(this.listener)
     CallManager.detachHook(this)
     setTimeout(() => CallManager.renderDock(), 50)
@@ -597,20 +599,28 @@ export const LiveKitMeeting = {
     CallManager.bindHook(this)
   },
 
+  root() {
+    return this.el.closest(".page-mid") || this.el
+  },
+
   paint(state) {
     if (this.statusEl) this.statusEl.textContent = state.status
 
-    const setLabel = (selector, text) => {
-      const btn = this.el.querySelector(selector)
+    const root = this.root()
+    const setAct = (selector, label) => {
+      const btn = root.querySelector(selector)
       if (!btn) return
-      const span = btn.querySelector("span")
-      if (span) span.textContent = text
-      else btn.textContent = text
+      btn.setAttribute("data-tip", label)
+      btn.setAttribute("aria-label", label)
+      return btn
     }
 
-    setLabel("[data-lk-mic]", state.muted ? "Unmute" : "Mute")
-    setLabel("[data-lk-screen]", state.sharing ? "Stop sharing" : "Share screen")
-    setLabel("[data-lk-cam]", state.camOn ? "Camera off" : "Camera on")
+    const mic = setAct("[data-lk-mic]", state.muted ? "Unmute" : "Mute")
+    if (mic) mic.classList.toggle("muted", state.muted)
+    const screen = setAct("[data-lk-screen]", state.sharing ? "Stop sharing" : "Share screen")
+    if (screen) screen.classList.toggle("on", state.sharing)
+    const cam = setAct("[data-lk-cam]", state.camOn ? "Camera off" : "Camera on")
+    if (cam) cam.classList.toggle("on", state.camOn)
   },
 }
 
