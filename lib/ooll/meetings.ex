@@ -513,6 +513,49 @@ defmodule Ooll.Meetings do
     end
   end
 
+  @doc "Manager mutes one participant's microphone."
+  def mute_participant(%Meeting{} = meeting, %User{} = user, target_id) do
+    meeting = get!(meeting.id)
+
+    with true <- can_manage_meeting?(meeting, user) || {:error, :forbidden},
+         {:ok, uid} <- participant_id(meeting, target_id) do
+      if uid != user.id do
+        Ooll.Meetings.Participant.update(meeting.id, uid, %{muted: true})
+        Phoenix.PubSub.broadcast(Ooll.PubSub, user_topic(uid), {:meeting_mute_self, meeting.code})
+        log_event(meeting, user, "muted_participant", %{"user_id" => uid})
+      end
+
+      :ok
+    end
+  end
+
+  @doc "Manager removes one participant from the meeting."
+  def eject_participant(%Meeting{} = meeting, %User{} = user, target_id) do
+    meeting = get!(meeting.id)
+
+    with true <- can_manage_meeting?(meeting, user) || {:error, :forbidden},
+         {:ok, uid} <- participant_id(meeting, target_id),
+         true <- uid != user.id || {:error, :forbidden} do
+      Ooll.Meetings.Participant.leave(meeting.id, uid)
+      Phoenix.PubSub.broadcast(Ooll.PubSub, user_topic(uid), {:meeting_removed, meeting.code})
+      log_event(meeting, user, "ejected_participant", %{"user_id" => uid})
+      :ok
+    end
+  end
+
+  defp participant_id(%Meeting{id: mid}, target_id) do
+    case Integer.parse(to_string(target_id)) do
+      {uid, _} ->
+        case Registry.lookup(Ooll.MeetingParticipants, {mid, uid}) do
+          [{_pid, _}] -> {:ok, uid}
+          [] -> {:error, :not_found}
+        end
+
+      :error ->
+        {:error, :not_found}
+    end
+  end
+
   def send_reminder(%Meeting{} = meeting) do
     meeting = get!(meeting.id)
 

@@ -199,6 +199,8 @@ defmodule OollWeb.Icons do
       ~S|<circle cx="9" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 18c.3-2.8 2.2-4.2 4.5-4.2s4.2 1.4 4.5 4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16.2" cy="8.5" r="2.1" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M15 13.8c1.9.2 3.4 1.4 3.7 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>|,
     "wa" =>
       ~S|<path d="M12 3.5A8.5 8.5 0 0 0 5.1 16.3L4 20l3.8-1A8.5 8.5 0 1 0 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 9.2c.2 2.4 2.3 4.6 4.8 5.2.4 0 1-.2 1.2-.6l.3-1-1.2-.6c-.2 0-.4 0-.5.2-1 .5-1.6 0-1.8-.3-.5-.7-1-1.4-1.3-1.8-.1-.2-.1-.4.2-.6l.5-.5-.6-1.2-.9.3c-.4.2-.7.7-.7 1.9Z" fill="currentColor"/>|,
+    "wave" =>
+      ~S|<path d="M4.5 10v4M8.5 6.5v11M12 4v16M15.5 6.5v11M19.5 10v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>|,
     "wallet" =>
       ~S|<rect x="3.5" y="7" width="17" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 10h17M16.5 14.5h2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7 7V5.8A2.3 2.3 0 0 1 9.3 3.5h7.4A2.3 2.3 0 0 1 19 5.8V7" fill="none" stroke="currentColor" stroke-width="1.6"/>|,
     "x" =>

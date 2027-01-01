@@ -118,6 +118,8 @@ const CallManager = {
       sharing: false,
       camOn: false,
       connected: false,
+      speaking: new Set(),
+      speakingKey: "",
       listeners: new Set(),
       hook: null,
       tilesEl: null,
@@ -198,12 +200,21 @@ const CallManager = {
       this.renderTiles(session)
     })
 
+    if (RoomEvent.ActiveSpeakersChanged) {
+      room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+        if (this.session !== session) return
+        const ids = (speakers || []).map((p) => p && p.identity).filter(Boolean)
+        this.setSpeaking(session, ids)
+      })
+    }
+
     room.on(RoomEvent.Disconnected, () => {
       // Do not clear the saved call while the page is closing; the next
       // page reads it and reconnects.
       if (unloading) return
 
       if (this.session === session) {
+        this.setSpeaking(session, [])
         session.connected = false
         session.status = "You left the room."
         this.notify()
@@ -247,6 +258,24 @@ const CallManager = {
     if (saved) this.join(saved)
   },
 
+  pushSpeaking(session) {
+    const hook = session && session.hook
+    if (!hook) return
+    try {
+      hook.pushEvent("speaking", {ids: [...session.speaking]})
+    } catch (_e) {}
+  },
+
+  setSpeaking(session, ids) {
+    if (!session) return
+    const sorted = [...new Set(ids)].sort()
+    const key = sorted.join(",")
+    if (session.speakingKey === key) return
+    session.speakingKey = key
+    session.speaking = new Set(sorted)
+    this.pushSpeaking(session)
+  },
+
   state(session) {
     return {
       status: session.status,
@@ -288,6 +317,7 @@ const CallManager = {
     session.hook = hook
     session.tilesEl = hook.tilesEl
     this.renderTiles(session)
+    this.pushSpeaking(session)
     if (hook.listener) this.notify()
   },
 
@@ -341,6 +371,29 @@ const CallManager = {
       s.status = "Could not use the microphone."
       this.notify()
     }
+  },
+
+  async muteSelf(code) {
+    const s = this.session
+    if (!s || (code && s.code !== code)) return
+    const lp = s.room && s.room.localParticipant
+    if (!lp) return
+
+    try {
+      if (lp.isMicrophoneEnabled) {
+        await lp.setMicrophoneEnabled(false)
+        s.muted = true
+        s.status = "A host muted your microphone."
+        this.notify()
+        this.pushState(s)
+      }
+    } catch (_e) {}
+  },
+
+  removed(code) {
+    const s = this.session
+    if (!s || (code && s.code !== code)) return
+    this.disconnect()
   },
 
   async muteAll() {
@@ -409,6 +462,7 @@ const CallManager = {
   disconnect() {
     const s = this.session
     if (!s) return
+    this.setSpeaking(s, [])
     this.session = null
     clearCall()
     s.connected = false
@@ -647,6 +701,12 @@ export const MeetingRinger = {
 
     this.handleEvent("meeting:incoming", (data) => this.ring(data))
     this.handleEvent("meeting:cancel_ring", () => this.stop())
+    this.handleEvent("meeting:mute_self", (data) => {
+      CallManager.muteSelf(data && data.code)
+    })
+    this.handleEvent("meeting:removed", (data) => {
+      CallManager.removed(data && data.code)
+    })
     this.handleEvent("meeting:force_end", (data) => {
       const s = CallManager.session
       if (s && (!data || !data.code || data.code === s.code)) CallManager.disconnect()

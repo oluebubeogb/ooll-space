@@ -2,7 +2,7 @@ defmodule OollWeb.MeetingLive do
   @moduledoc "Meeting room: audio via LiveKit, native screen share, Presence, host controls and Input sharing."
   use OollWeb, :live_view
 
-  alias Ooll.{Meetings, LiveKit}
+  alias Ooll.{Meetings, LiveKit, Spaces}
   alias OollWeb.{LiveHooks, Presence}
   alias Ooll.Meetings.{Meeting, Participant}
 
@@ -35,7 +35,12 @@ defmodule OollWeb.MeetingLive do
         Phoenix.PubSub.subscribe(Ooll.PubSub, Meetings.presence_topic(meeting.id))
 
         if member do
-          Participant.join(meeting.id, user, %{muted: false, screensharing: false, hand: false})
+          Participant.join(meeting.id, user, %{
+            muted: false,
+            screensharing: false,
+            hand: false,
+            role: member_role(meeting.space, user)
+          })
         end
       end
 
@@ -53,6 +58,8 @@ defmodule OollWeb.MeetingLive do
          turn_url: LiveKit.turn_url(),
          turn_username: LiveKit.turn_username(),
          turn_credential: LiveKit.turn_credential(),
+         member_id: user.id,
+         speaking: MapSet.new(),
          token: nil,
          token_error: nil,
          shares: [],
@@ -127,25 +134,47 @@ defmodule OollWeb.MeetingLive do
   defp sync_participants(socket) do
     list =
       Presence.list(Meetings.presence_topic(socket.assigns.meeting.id))
-      |> Enum.map(fn {_key, %{metas: metas}} ->
+      |> Enum.map(fn {key, %{metas: metas}} ->
         meta = List.first(metas) || %{}
 
         %{
+          id: key,
           name: Map.get(meta, :name) || "Member",
           username: Map.get(meta, :username),
           avatar_key: Map.get(meta, :avatar_key),
           avatar_color: Map.get(meta, :avatar_color) || "c0",
+          role: Map.get(meta, :role) || "member",
           muted: Map.get(meta, :muted) == true,
           screensharing: Map.get(meta, :screensharing) == true,
-          hand: Map.get(meta, :hand) == true
+          hand: Map.get(meta, :hand) == true,
+          speaking: MapSet.member?(socket.assigns.speaking, key)
         }
       end)
-      |> Enum.sort_by(& &1.name)
+      |> Enum.sort_by(fn p ->
+        {role_rank(p.role), if(p.speaking, do: 0, else: 1), String.downcase(p.name || "")}
+      end)
 
     user = LiveHooks.current_user(socket)
     meta = if user, do: presence_meta(socket, user), else: %{}
     assign(socket, participants: list, hand_up: Map.get(meta, :hand) == true)
   end
+
+  defp member_role(space, user) do
+    case Spaces.membership(space, user) do
+      %{status: "active", role: role} when is_binary(role) -> role
+      _ -> "member"
+    end
+  end
+
+  defp role_rank("admin"), do: 0
+  defp role_rank("partner"), do: 1
+  defp role_rank("moderator"), do: 2
+  defp role_rank("member"), do: 4
+  defp role_rank(_), do: 3
+
+  defp role_class("admin"), do: "role-owner"
+  defp role_class("member"), do: "role-comm"
+  defp role_class(_), do: "role-contrib"
 
   defp presence_meta(socket, user) do
     Presence.list(Meetings.presence_topic(socket.assigns.meeting.id))
@@ -220,6 +249,30 @@ defmodule OollWeb.MeetingLive do
 
       nil ->
         {:noreply, socket}
+    end
+  end
+
+  def handle_event("speaking", %{"ids" => ids}, socket) when is_list(ids) do
+    {:noreply, assign(socket, speaking: MapSet.new(ids))}
+  end
+
+  def handle_event("mute-participant", %{"id" => id}, socket) do
+    user = LiveHooks.current_user(socket)
+
+    case user && Meetings.mute_participant(socket.assigns.meeting, user, id) do
+      :ok -> {:noreply, put_flash(socket, :info, "Microphone muted")}
+      {:error, reason} -> {:noreply, put_flash(socket, :error, error_text(reason))}
+      nil -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("eject-participant", %{"id" => id}, socket) do
+    user = LiveHooks.current_user(socket)
+
+    case user && Meetings.eject_participant(socket.assigns.meeting, user, id) do
+      :ok -> {:noreply, put_flash(socket, :info, "Person removed from the meeting")}
+      {:error, reason} -> {:noreply, put_flash(socket, :error, error_text(reason))}
+      nil -> {:noreply, socket}
     end
   end
 
@@ -716,23 +769,54 @@ defmodule OollWeb.MeetingLive do
                   <.hlabel icon="users">In the room</.hlabel>
                 </div>
                 <%= for p <- @participants do %>
-                  <.link
-                    :if={p.username}
-                    navigate={~p"/u/#{p.username}"}
-                    class="member meet-person"
-                  >
-                    <.av user={avatar_user(p)} size="av-sm" />
-                    <span class="nm truncate">{p.name}</span>
-                    <span :if={p.muted} class="t-xs muted">muted</span>
+                  <div class="member meet-row">
+                    <.link
+                      :if={p.username}
+                      navigate={~p"/u/#{p.username}"}
+                      class="meet-who meet-person"
+                    >
+                      <.av user={avatar_user(p)} size="av-sm" />
+                      <span class="nm truncate">{p.name}</span>
+                    </.link>
+                    <div :if={!p.username} class="meet-who">
+                      <.av user={avatar_user(p)} size="av-sm" />
+                      <span class="nm truncate">{p.name}</span>
+                    </div>
+                    <span class={["role-tag", role_class(p.role)]}>{p.role}</span>
                     <span :if={p.screensharing} class="tag tag-live">sharing screen</span>
                     <span :if={p.hand} class="tag tag-open">hand up</span>
-                  </.link>
-                  <div :if={!p.username} class="member">
-                    <.av user={avatar_user(p)} size="av-sm" />
-                    <span class="nm truncate">{p.name}</span>
-                    <span :if={p.muted} class="t-xs muted">muted</span>
-                    <span :if={p.screensharing} class="tag tag-live">sharing screen</span>
-                    <span :if={p.hand} class="tag tag-open">hand up</span>
+                    <span class="meet-spacer"></span>
+                    <.ico :if={p.speaking} name="wave" class="icon-14 meet-wave" />
+                    <span
+                      class={["meet-mic", p.muted && "muted"]}
+                      data-tip={if p.muted, do: "Muted", else: "Mic on"}
+                      aria-label={if p.muted, do: "Muted", else: "Mic on"}
+                    >
+                      <.ico name={if p.muted, do: "mic-off", else: "mic"} class="icon-14" />
+                    </span>
+                    <span
+                      :if={@can_manage && to_string(@member_id) != p.id}
+                      class="meet-row-acts"
+                    >
+                      <button
+                        :if={!p.muted}
+                        type="button"
+                        class="meet-row-act"
+                        aria-label={"Mute " <> p.name}
+                        data-tip="Mute"
+                        phx-click="mute-participant"
+                        phx-value-id={p.id}
+                      ><.ico name="mic-off" class="icon-12" /></button>
+                      <button
+                        type="button"
+                        class="meet-row-act danger"
+                        aria-label={"Remove " <> p.name <> " from the meeting"}
+                        data-tip="Remove from meeting"
+                        phx-click="eject-participant"
+                        phx-value-id={p.id}
+                        data-confirm={"Remove " <> p.name <> " from the meeting?"}
+                      ><.ico name="phone-off" class="icon-12" /></button>
+                    </span>
                   </div>
                 <% end %>
                 <p :if={@participants == []} class="t-xs muted">No one is in the room yet.</p>

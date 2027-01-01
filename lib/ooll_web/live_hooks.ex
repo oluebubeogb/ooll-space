@@ -155,6 +155,14 @@ defmodule OollWeb.LiveHooks do
     {:halt, push_event(socket, "meeting:force_end", %{"code" => code})}
   end
 
+  defp handle_info({:meeting_mute_self, code}, socket) do
+    {:halt, push_event(socket, "meeting:mute_self", %{"code" => code})}
+  end
+
+  defp handle_info({:meeting_removed, code}, socket) do
+    {:halt, push_event(socket, "meeting:removed", %{"code" => code})}
+  end
+
   defp handle_info(_msg, socket), do: pass(socket)
 
   # Let the LiveView see the message only if it implements handle_info/2

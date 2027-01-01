@@ -77,6 +77,7 @@ defmodule Ooll.Meetings.Participant do
       username: user.username,
       avatar_key: user.avatar_key,
       avatar_color: user.avatar_color,
+      role: "member",
       muted: false,
       screensharing: false,
       hand: false
@@ -131,5 +132,6 @@ defmodule Ooll.Meetings.Participant do
   defp to_atom_key("username"), do: :username
   defp to_atom_key("avatar_key"), do: :avatar_key
   defp to_atom_key("avatar_color"), do: :avatar_color
+  defp to_atom_key("role"), do: :role
   defp to_atom_key(_), do: :unknown
 end

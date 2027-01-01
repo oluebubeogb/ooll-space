@@ -452,6 +452,45 @@
   .meet-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; flex-shrink: 0; }
   .meet-person { color: inherit; text-decoration: none; }
   .meet-person:hover .nm { color: var(--green); }
+  /* In the room: avatar, name, role, speaking wave, mic state and controls */
+  .meet-row { gap: 8px; min-width: 0; }
+  .meet-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .meet-spacer { margin-left: auto; }
+  .meet-wave { color: var(--green); flex-shrink: 0; animation: meet-wave-pulse 1s ease-in-out infinite; }
+  @keyframes meet-wave-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+  .meet-mic {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    color: var(--fg-3); flex-shrink: 0;
+  }
+  .meet-mic.muted { color: var(--red, #c0392b); }
+  .meet-row-acts { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .meet-row-act {
+    position: relative; width: 24px; height: 24px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 999px; border: 1px solid var(--line);
+    background: var(--bg-elev); color: var(--fg-2); cursor: pointer;
+  }
+  .meet-row-act:hover { color: var(--fg); border-color: var(--fg-3); }
+  .meet-row-act.danger { color: var(--red, #c0392b); }
+  .meet-row-act:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .meet-row-act::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%;
+    transform: translateX(-50%) translateY(2px); padding: 3px 8px; border-radius: 6px;
+    background: var(--fg); color: var(--bg-elev); font-size: var(--xs); font-weight: 500;
+    white-space: nowrap; pointer-events: none; opacity: 0;
+    transition: opacity .12s ease, transform .12s ease; z-index: 30;
+  }
+  .meet-row-act:hover::after, .meet-row-act:focus-visible::after {
+    opacity: 1; transform: translateX(-50%) translateY(0);
+  }
+  .meet-mic::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%;
+    transform: translateX(-50%) translateY(2px); padding: 3px 8px; border-radius: 6px;
+    background: var(--fg); color: var(--bg-elev); font-size: var(--xs); font-weight: 500;
+    white-space: nowrap; pointer-events: none; opacity: 0;
+    transition: opacity .12s ease, transform .12s ease; z-index: 30;
+  }
+  .meet-mic:hover::after { opacity: 1; transform: translateX(-50%) translateY(0); }
   .meet-act {
     position: relative; width: 32px; height: 32px; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;
