@@ -74,6 +74,9 @@ defmodule Ooll.Meetings.Participant do
   def init({meeting_id, user, meta}) do
     base = %{
       name: user.name || user.username || "Member",
+      username: user.username,
+      avatar_key: user.avatar_key,
+      avatar_color: user.avatar_color,
       muted: false,
       screensharing: false,
       hand: false
@@ -125,5 +128,8 @@ defmodule Ooll.Meetings.Participant do
   defp to_atom_key("screensharing"), do: :screensharing
   defp to_atom_key("hand"), do: :hand
   defp to_atom_key("name"), do: :name
+  defp to_atom_key("username"), do: :username
+  defp to_atom_key("avatar_key"), do: :avatar_key
+  defp to_atom_key("avatar_color"), do: :avatar_color
   defp to_atom_key(_), do: :unknown
 end

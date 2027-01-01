@@ -449,7 +449,9 @@
     .meet-grid { grid-template-columns: minmax(0, 1fr); }
   }
   /* Meeting header: icon-only actions with labels on hover */
-  .meet-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .meet-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; flex-shrink: 0; }
+  .meet-person { color: inherit; text-decoration: none; }
+  .meet-person:hover .nm { color: var(--green); }
   .meet-act {
     position: relative; width: 32px; height: 32px; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;

@@ -132,6 +132,9 @@ defmodule OollWeb.MeetingLive do
 
         %{
           name: Map.get(meta, :name) || "Member",
+          username: Map.get(meta, :username),
+          avatar_key: Map.get(meta, :avatar_key),
+          avatar_color: Map.get(meta, :avatar_color) || "c0",
           muted: Map.get(meta, :muted) == true,
           screensharing: Map.get(meta, :screensharing) == true,
           hand: Map.get(meta, :hand) == true
@@ -453,6 +456,15 @@ defmodule OollWeb.MeetingLive do
     """
   end
 
+  defp avatar_user(p) do
+    %Ooll.Accounts.User{
+      name: p.name,
+      username: p.username,
+      avatar_key: p.avatar_key,
+      avatar_color: p.avatar_color
+    }
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -465,7 +477,7 @@ defmodule OollWeb.MeetingLive do
     >
       <div class="page-mid">
         <div class="row between" style="flex-wrap:wrap;gap:10px">
-          <div style="min-width:0">
+          <div style="min-width:0;flex:1">
             <div class="row gap8" style="align-items:center;flex-wrap:wrap">
               <.link
                 navigate={~p"/s/#{@space.slug}"}
@@ -497,7 +509,7 @@ defmodule OollWeb.MeetingLive do
               </span>
             </div>
             <div class="row between" style="align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap">
-              <h1 class="h-label" style="font-size:18px;min-width:0">
+              <h1 class="h-label" style="font-size:18px;min-width:0;flex:1">
                 <.ico name="video" class="icon-14" /><span class="truncate">{@meeting.title}</span>
               </h1>
               <div class="meet-acts">
@@ -593,7 +605,7 @@ defmodule OollWeb.MeetingLive do
                   data-tip="End meeting"
                   phx-click="end-meeting"
                   data-confirm="End this meeting for everyone?"
-                ><.ico name="phone-off" class="icon-16" /></button>
+                ><.ico name="phone" class="icon-16" /></button>
               </div>
             </div>
             <div class="t-xs muted row gap8" style="margin-top:2px;align-items:center;flex-wrap:wrap">
@@ -703,13 +715,26 @@ defmodule OollWeb.MeetingLive do
                 <div class="rail-head" style="padding:14px 0 8px">
                   <.hlabel icon="users">In the room</.hlabel>
                 </div>
-                <div :for={p <- @participants} class="member">
-                  <.pj_av name={p.name} />
-                  <span class="nm">{p.name}</span>
-                  <span :if={p.muted} class="t-xs muted">muted</span>
-                  <span :if={p.screensharing} class="tag tag-live">sharing screen</span>
-                  <span :if={p.hand} class="tag tag-open">hand up</span>
-                </div>
+                <%= for p <- @participants do %>
+                  <.link
+                    :if={p.username}
+                    navigate={~p"/u/#{p.username}"}
+                    class="member meet-person"
+                  >
+                    <.av user={avatar_user(p)} size="av-sm" />
+                    <span class="nm truncate">{p.name}</span>
+                    <span :if={p.muted} class="t-xs muted">muted</span>
+                    <span :if={p.screensharing} class="tag tag-live">sharing screen</span>
+                    <span :if={p.hand} class="tag tag-open">hand up</span>
+                  </.link>
+                  <div :if={!p.username} class="member">
+                    <.av user={avatar_user(p)} size="av-sm" />
+                    <span class="nm truncate">{p.name}</span>
+                    <span :if={p.muted} class="t-xs muted">muted</span>
+                    <span :if={p.screensharing} class="tag tag-live">sharing screen</span>
+                    <span :if={p.hand} class="tag tag-open">hand up</span>
+                  </div>
+                <% end %>
                 <p :if={@participants == []} class="t-xs muted">No one is in the room yet.</p>
               </section>
 
