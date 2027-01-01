@@ -61,7 +61,7 @@ defmodule Ooll.DeveloperValuation.MarketData do
     "strong_mid" => 1.15,
     "senior" => 1.35,
     "staff" => 1.65,
-    "lead" => 1.85
+    "lead" => 2.3
   }
 
   @role_multipliers %{

@@ -28,7 +28,7 @@ defmodule Ooll.DeveloperValuation do
     ValuationShare
   }
 
-  @methodology_version "1.8"
+  @methodology_version "1.9"
   @roles [
     {"Software engineer", "software_engineer"},
     {"Frontend engineer", "frontend_engineer"},
